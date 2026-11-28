@@ -83,9 +83,9 @@ On the AVR the handler runs from the TWI interrupt. On the desktop,
 
 Identity payload, big-endian: type high, type low, `kProtocolVersion`,
 firmware high, firmware low. `kIdentityPayloadLen` is 5. The sketch
-passes board revision 2 and firmware revision 1, packed as
-`0x0201`. For `kTypePumpModule` and protocol 1 the worked frame is
-`07 00 03 00 01 02 01 F3`. The desktop identity test still uses
+passes board revision 2 and firmware revision 2, packed as
+`0x0202`. For `kTypePumpModule` and protocol 1 the worked frame is
+`07 00 03 00 01 02 02 FA`. The desktop identity test still uses
 firmware `0x0001`, frame `07 00 03 00 01 00 01 D9`.
 
 `GET_FAULT` reasons for this pump are slow start `1`, overcurrent

@@ -671,13 +671,19 @@ void Pump::_enterOff()
 }
 
 /**
- * Moves to held. Enable high, both lamps off.
+ * Moves to held. Enable high, both lamps off. Clears the
+ * overcurrent episode. A pressure stop lands here while the
+ * command stays on, and the next soft-start must not be judged
+ * against the terminal voltage from the run that dropped out.
  *
  * @return Nothing.
  */
 void Pump::_enterHeld()
 {
   _phase = Phase::Held;
+  _outputWasSettled = false;
+  _overcurrentSeen = false;
+  _overcurrentArmed = false;
   _applyOutputs();
 }
 

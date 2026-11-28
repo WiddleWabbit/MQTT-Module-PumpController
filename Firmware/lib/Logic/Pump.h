@@ -40,8 +40,10 @@ struct PumpConfig
  * falling below settledMillivolts, current below
  * undercurrentMilliamps while the terminal stays settled for
  * undercurrentLimitMs, or the terminal staying settled while
- * enable is low for stuckOnLimitMs. Running is enable high after
- * nPGD has gone low.
+ * enable is low for stuckOnLimitMs. The settled-terminal memory
+ * clears when running returns to held, so the next soft-start is
+ * not judged against the run that dropped out. Running is enable
+ * high after nPGD has gone low.
  * The green lamp follows running. The yellow lamp follows fault.
  * Held and running are both reported as on.
  *
@@ -253,7 +255,8 @@ private:
   void _enterOff();
 
   /**
-   * Moves to held. Enable high, both lamps off.
+   * Moves to held. Enable high, both lamps off. Clears the
+   * overcurrent episode so the next soft-start is a new start.
    *
    * @return Nothing.
    */

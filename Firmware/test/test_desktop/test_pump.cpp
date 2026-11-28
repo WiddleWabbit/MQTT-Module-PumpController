@@ -163,6 +163,33 @@ void armLoaded(Rig& rig, uint32_t nowMs)
 }
 
 /**
+ * Runs at 12 V and 4000 mA with nPGD low, then drops the load and
+ * raises nPGD. The sample at stopMs is held. stopMs is at least
+ * the 20 ms off debounce.
+ *
+ * @param rig Pump under test.
+ * @param stopMs Sample that completes the pressure stop.
+ * @return Nothing.
+ */
+void runThenPressureStop(Rig& rig, uint32_t stopMs)
+{
+  rig.port.currentCounts = kLoadedCounts;
+  rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.port.statusLow = true;
+  rig.pump.update(0);
+  rig.pump.turnOn();
+  rig.pump.update(0);
+
+  const uint32_t fallMs = stopMs - 20;
+  rig.pump.update(fallMs);
+  rig.port.currentCounts = 0;
+  rig.port.voltageCounts = 0;
+  rig.port.statusLow = false;
+  rig.pump.update(fallMs);
+  rig.pump.update(stopMs);
+}
+
+/**
  * Programs one changed byte per call until a queued save can finish.
  *
  * @param pump Pump whose store is being flushed.
@@ -1552,6 +1579,96 @@ void testNormalStopIsNotOvercurrent()
 }
 
 /**
+ * After a settled run, a pressure stop returns to held. Inrush at
+ * or above 5000 mA while the terminal is still under 10 V is a new
+ * soft-start, not a collapse.
+ *
+ * @return Nothing.
+ */
+void testPressureRestartInrushIsNotOvercurrent()
+{
+  constexpr uint16_t kOverCounts = 775;
+  Rig rig;
+  runThenPressureStop(rig, 520);
+  expectHeld(rig);
+
+  rig.port.currentCounts = kOverCounts;
+  rig.port.voltageCounts = kRampCounts;
+  rig.pump.update(521);
+  expectHeld(rig);
+  rig.pump.update(551);
+
+  expectHeld(rig);
+  uint8_t fault[2];
+  rig.pump.readFault(fault);
+  TEST_ASSERT_EQUAL_UINT8(module_protocol::kFaultNone, fault[0]);
+}
+
+/**
+ * The 60 ms overcurrent window still applies to a pressure restart.
+ * 59 ms stays held. 775 counts is 5000 mA.
+ *
+ * @return Nothing.
+ */
+void testPressureRestartOvercurrentAtSixtyMsFaults()
+{
+  constexpr uint16_t kOverCounts = 775;
+  Rig rig;
+  runThenPressureStop(rig, 520);
+
+  rig.port.currentCounts = kOverCounts;
+  rig.port.voltageCounts = kRampCounts;
+  rig.pump.update(530);
+  rig.pump.update(589);
+  expectHeld(rig);
+  rig.pump.update(590);
+
+  expectFault(rig);
+  uint8_t fault[2];
+  rig.pump.readFault(fault);
+  TEST_ASSERT_EQUAL_UINT8(module_protocol::kPumpFaultOvercurrent, fault[0]);
+  TEST_ASSERT_EQUAL_UINT8(0, fault[1]);
+}
+
+/**
+ * Once the pressure restart has reached 10 V, a later high sample
+ * followed by the terminal falling latches overcurrent.
+ *
+ * @return Nothing.
+ */
+void testPressureRestartCollapseAfterSettledFaults()
+{
+  constexpr uint16_t kOverCounts = 775;
+  Rig rig;
+  runThenPressureStop(rig, 520);
+
+  rig.port.currentCounts = kOverCounts;
+  rig.port.voltageCounts = kRampCounts;
+  rig.pump.update(530);
+  expectHeld(rig);
+
+  rig.port.currentCounts = kLoadedCounts;
+  rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.port.statusLow = true;
+  rig.pump.update(540);
+  expectRunning(rig);
+
+  rig.port.currentCounts = kOverCounts;
+  rig.pump.update(550);
+  expectRunning(rig);
+
+  rig.port.currentCounts = 0;
+  rig.port.voltageCounts = 0;
+  rig.port.statusLow = false;
+  rig.pump.update(560);
+
+  expectFault(rig);
+  uint8_t fault[2];
+  rig.pump.readFault(fault);
+  TEST_ASSERT_EQUAL_UINT8(module_protocol::kPumpFaultOvercurrent, fault[0]);
+}
+
+/**
  * The overcurrent window uses unsigned subtraction across the wrap.
  *
  * @return Nothing.
@@ -2011,6 +2128,9 @@ void runPumpTests()
   RUN_TEST(testOvercurrentCollapseFaults);
   RUN_TEST(testOvercurrentClearsWhenRunContinues);
   RUN_TEST(testNormalStopIsNotOvercurrent);
+  RUN_TEST(testPressureRestartInrushIsNotOvercurrent);
+  RUN_TEST(testPressureRestartOvercurrentAtSixtyMsFaults);
+  RUN_TEST(testPressureRestartCollapseAfterSettledFaults);
   RUN_TEST(testOvercurrentUsesUnsignedWrap);
   RUN_TEST(testUndercurrentAtOneSecondFaults);
   RUN_TEST(testUndercurrentResetsWhenVoltageFalls);

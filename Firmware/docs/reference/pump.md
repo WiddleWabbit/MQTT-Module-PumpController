@@ -78,8 +78,10 @@ returns the reason and index 0.
 The first reason stays until `RESET_PUMP`. A current at or above
 5000 mA that falls back under that level while the terminal stays
 above 10 V is not remembered. A normal stop under 5000 mA does not
-latch overcurrent. Enable high with neither voltage nor current
-stays held.
+latch overcurrent. The memory that the terminal reached 10 V clears
+when Running returns to Held. The next rise is a new start. A fall
+below 10 V after this start has reached 10 V still latches. Enable
+high with neither voltage nor current stays held.
 
 ```text
 Off --turnOn, nPGD high--> Held --nPGD low--> Running
@@ -313,6 +315,9 @@ is past those. Pins are on the
 | `testOvercurrentCollapseFaults` | A high sample then a falling terminal is overcurrent |
 | `testOvercurrentClearsWhenRunContinues` | Current falling under 5000 mA while the terminal stays up clears the episode |
 | `testNormalStopIsNotOvercurrent` | A run under 5000 mA can lose terminal voltage and stay held |
+| `testPressureRestartInrushIsNotOvercurrent` | After a settled run returns to held, 5000 mA with the terminal still under 10 V stays held |
+| `testPressureRestartOvercurrentAtSixtyMsFaults` | That restart still faults when 5000 mA lasts 60 ms. 59 ms stays held |
+| `testPressureRestartCollapseAfterSettledFaults` | Once that restart has reached 10 V, a later high sample and a falling terminal is overcurrent |
 | `testOvercurrentUsesUnsignedWrap` | The 60 ms window wraps with `millis` |
 | `testUndercurrentAtOneSecondFaults` | 12 V and no current for 1 s is undercurrent |
 | `testUndercurrentResetsWhenVoltageFalls` | Voltage falling restarts that window |
