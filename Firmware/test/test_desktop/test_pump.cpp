@@ -1808,6 +1808,117 @@ void testStuckOnResetsWhenVoltageFalls()
 }
 
 /**
+ * Enable low, the terminal under 10 V, and 303 mA for 100 ms
+ * latches stuck on. One millisecond earlier stays off.
+ *
+ * @return Nothing.
+ */
+void testStuckOnCurrentAtOneHundredMsFaults()
+{
+  constexpr uint16_t kConductingCounts = 47;
+  Rig rig;
+  rig.port.voltageCounts = kRampCounts;
+  rig.port.currentCounts = kConductingCounts;
+  rig.pump.update(0);
+  rig.pump.update(99);
+  expectIdle(rig);
+  rig.pump.update(100);
+
+  expectFault(rig);
+  uint8_t fault[2];
+  rig.pump.readFault(fault);
+  TEST_ASSERT_EQUAL_UINT8(module_protocol::kPumpFaultStuckOn, fault[0]);
+}
+
+/**
+ * 296 mA with the terminal under 10 V stays off.
+ *
+ * @return Nothing.
+ */
+void testStuckOnIgnoresCurrentUnderOnMilliamps()
+{
+  Rig rig;
+  rig.port.voltageCounts = kRampCounts;
+  rig.port.currentCounts = 46;
+  rig.pump.update(0);
+  rig.pump.update(1000);
+  expectIdle(rig);
+}
+
+/**
+ * Current falling under 300 mA, with the terminal under 10 V,
+ * restarts the stuck-on window.
+ *
+ * @return Nothing.
+ */
+void testStuckOnResetsWhenCurrentFalls()
+{
+  constexpr uint16_t kConductingCounts = 47;
+  Rig rig;
+  rig.port.voltageCounts = kRampCounts;
+  rig.port.currentCounts = kConductingCounts;
+  rig.pump.update(0);
+  rig.pump.update(50);
+  rig.port.currentCounts = 0;
+  rig.pump.update(50);
+  rig.port.currentCounts = kConductingCounts;
+  rig.pump.update(50);
+  rig.pump.update(149);
+  expectIdle(rig);
+  rig.pump.update(150);
+  expectFault(rig);
+}
+
+/**
+ * The window continues when the terminal falls and current stays
+ * at 303 mA. It still faults from the original sample.
+ *
+ * @return Nothing.
+ */
+void testStuckOnKeepsWindowWhenOnlyVoltageFalls()
+{
+  constexpr uint16_t kConductingCounts = 47;
+  Rig rig;
+  rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.pump.update(0);
+  rig.port.voltageCounts = kRampCounts;
+  rig.port.currentCounts = kConductingCounts;
+  rig.pump.update(50);
+  rig.pump.update(99);
+  expectIdle(rig);
+  rig.pump.update(100);
+  expectFault(rig);
+}
+
+/**
+ * After turnOff, 303 mA with the terminal under 10 V faults 100 ms
+ * later. The sample that enters off only arms the window.
+ *
+ * @return Nothing.
+ */
+void testStuckOnCurrentAfterTurnOff()
+{
+  constexpr uint16_t kConductingCounts = 47;
+  Rig rig;
+  rig.port.currentCounts = kConductingCounts;
+  rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.port.statusLow = true;
+  rig.pump.update(0);
+  rig.pump.turnOn();
+  rig.pump.update(0);
+  expectRunning(rig);
+
+  rig.port.voltageCounts = kRampCounts;
+  rig.pump.turnOff();
+  expectIdle(rig);
+  rig.pump.update(1000);
+  rig.pump.update(1099);
+  expectIdle(rig);
+  rig.pump.update(1100);
+  expectFault(rig);
+}
+
+/**
  * The loaded nPGD window reports slow start, and that reason stays
  * when the overcurrent sample arrives later.
  *
@@ -2137,6 +2248,11 @@ void runPumpTests()
   RUN_TEST(testConductingCurrentIsNotUndercurrent);
   RUN_TEST(testStuckOnAtOneHundredMsFaults);
   RUN_TEST(testStuckOnResetsWhenVoltageFalls);
+  RUN_TEST(testStuckOnCurrentAtOneHundredMsFaults);
+  RUN_TEST(testStuckOnIgnoresCurrentUnderOnMilliamps);
+  RUN_TEST(testStuckOnResetsWhenCurrentFalls);
+  RUN_TEST(testStuckOnKeepsWindowWhenOnlyVoltageFalls);
+  RUN_TEST(testStuckOnCurrentAfterTurnOff);
   RUN_TEST(testSlowStartReasonStays);
   RUN_TEST(testResetClearsFaultReason);
   RUN_TEST(testLatchedFaultSurvivesANewPump);

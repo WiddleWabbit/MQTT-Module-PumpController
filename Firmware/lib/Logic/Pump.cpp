@@ -447,8 +447,8 @@ void Pump::_watchUndercurrent()
 }
 
 /**
- * Latches a stuck output when enable is low and the terminal
- * stays settled.
+ * Latches a stuck output when enable is low and either the
+ * terminal stays settled or current stays at or above onMilliamps.
  *
  * @return Nothing.
  */
@@ -463,7 +463,9 @@ void Pump::_watchStuckOn()
   {
     return;
   }
-  if (_voltageMv < _config.settledMillivolts)
+  const bool railUp = _voltageMv >= _config.settledMillivolts;
+  const bool conducting = _currentMa >= _config.onMilliamps;
+  if (!railUp && !conducting)
   {
     _stuckArmed = false;
     return;

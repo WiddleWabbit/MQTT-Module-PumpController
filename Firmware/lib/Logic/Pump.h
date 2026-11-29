@@ -39,8 +39,9 @@ struct PumpConfig
  * for overcurrentLimitMs, that current followed by the terminal
  * falling below settledMillivolts, current below
  * undercurrentMilliamps while the terminal stays settled for
- * undercurrentLimitMs, or the terminal staying settled while
- * enable is low for stuckOnLimitMs. The settled-terminal memory
+ * undercurrentLimitMs, or, while enable is low for stuckOnLimitMs,
+ * the terminal staying settled or current staying at or above
+ * onMilliamps. The settled-terminal memory
  * clears when running returns to held, so the next soft-start is
  * not judged against the run that dropped out. Running is enable
  * high after nPGD has gone low.
@@ -226,8 +227,8 @@ private:
   void _watchUndercurrent();
 
   /**
-   * Latches a stuck output when enable is low and the terminal
-   * stays settled.
+   * Latches a stuck output when enable is low and either the
+   * terminal stays settled or current stays at or above onMilliamps.
    *
    * @return Nothing.
    */

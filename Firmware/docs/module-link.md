@@ -17,7 +17,7 @@ with the run record and do not refresh the on-command age. A payload
 on any of these reads is `BadLength`. A command this board does not
 implement returns `UnknownCmd`.
 
-The sketch reports board revision 2 and firmware revision 2. The
+The sketch reports board revision 2 and firmware revision 3. The
 worked identity frame, and the `0x0001` frame the desktop test
 still checks, are on the reference page.
 

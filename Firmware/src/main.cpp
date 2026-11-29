@@ -53,7 +53,7 @@ const uint16_t MODULE_TYPE = module_protocol::kTypePumpModule;
 
 // Identity firmware bytes are board revision, then firmware revision.
 const uint8_t BOARD_REVISION = 2;
-const uint8_t FIRMWARE_REVISION = 2;
+const uint8_t FIRMWARE_REVISION = 3;
 const uint16_t FIRMWARE_VERSION =
     static_cast<uint16_t>((static_cast<uint16_t>(BOARD_REVISION) << 8) |
                           FIRMWARE_REVISION);
@@ -78,8 +78,8 @@ const uint32_t PUMP_CYCLE_MIN_MS = 200;
 
 // 5000 mA for 60 ms trips before the LM5060 overcurrent timer.
 // Below 300 mA while the terminal stays at 10 V for 1 s is an open
-// load. Enable low with the terminal still at 10 V for 100 ms is a
-// MOSFET that did not turn off.
+// load. Enable low for 100 ms with the terminal still at 10 V, or
+// with current still at 300 mA, is a MOSFET that did not turn off.
 const uint16_t PUMP_OVERCURRENT_MILLIAMPS = 5000;
 const uint32_t PUMP_OVERCURRENT_LIMIT_MS = 60;
 const uint16_t PUMP_UNDERCURRENT_MILLIAMPS = 300;

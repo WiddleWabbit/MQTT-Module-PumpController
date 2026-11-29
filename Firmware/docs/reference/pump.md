@@ -73,7 +73,9 @@ returns the reason and index 0.
 | Slow start | 1 | Current at or above 300 mA and `nPGD` high for 300 ms |
 | Overcurrent | 2 | Current at or above 5000 mA for 60 ms, or that current was seen and the terminal then falls below 10 V while enable stays high |
 | Undercurrent | 3 | Terminal at or above 10 V and current under 300 mA for 1000 ms |
-| Stuck on | 4 | Enable low and the terminal stays at or above 10 V for 100 ms |
+| Stuck on | 4 | Enable low, and either the terminal stays at or above 10 V or current stays at or above 300 mA, for 100 ms |
+
+The stuck-on window restarts once the terminal is under 10 V and the current is under 300 mA.
 
 The first reason stays until `RESET_PUMP`. A current at or above
 5000 mA that falls back under that level while the terminal stays
@@ -244,7 +246,7 @@ section.
 | `PUMP_OVERCURRENT_LIMIT_MS` | 60 | How long that current may last. Inside the LM5060's about 85 ms timer |
 | `PUMP_UNDERCURRENT_MILLIAMPS` | 300 | Current below this, while the terminal stays settled, arms undercurrent |
 | `PUMP_UNDERCURRENT_LIMIT_MS` | 1000 | How long that pair may last |
-| `PUMP_STUCK_ON_LIMIT_MS` | 100 | How long the terminal may stay settled while enable is low |
+| `PUMP_STUCK_ON_LIMIT_MS` | 100 | How long enable may stay low while the terminal is at 10 V or current is at least 300 mA |
 
 The scale is for a 10-bit conversion against 3.300 V. The divider is
 100 kΩ over 24 kΩ. The shunt is 20 mΩ into an INA186A1 at gain 25,
@@ -323,7 +325,12 @@ is past those. Pins are on the
 | `testUndercurrentResetsWhenVoltageFalls` | Voltage falling restarts that window |
 | `testConductingCurrentIsNotUndercurrent` | 303 mA at 12 V stays running |
 | `testStuckOnAtOneHundredMsFaults` | Enable low and 12 V for 100 ms is stuck on |
-| `testStuckOnResetsWhenVoltageFalls` | Voltage falling restarts that window |
+| `testStuckOnResetsWhenVoltageFalls` | Voltage falling, with no current, restarts that window |
+| `testStuckOnCurrentAtOneHundredMsFaults` | Enable low, the terminal under 10 V, and 303 mA for 100 ms is stuck on. 99 ms stays off |
+| `testStuckOnIgnoresCurrentUnderOnMilliamps` | 296 mA with the terminal under 10 V stays off |
+| `testStuckOnResetsWhenCurrentFalls` | Current falling under 300 mA, with the terminal under 10 V, restarts the window |
+| `testStuckOnKeepsWindowWhenOnlyVoltageFalls` | The window continues when the terminal falls while current stays at 303 mA |
+| `testStuckOnCurrentAfterTurnOff` | After `turnOff`, 303 mA with the terminal under 10 V faults 100 ms later |
 | `testSlowStartReasonStays` | The loaded `nPGD` window reports slow start, and a later high current leaves that reason |
 | `testResetClearsFaultReason` | `reset` clears the reason. A later `turnOn` runs |
 | `testLatchedFaultSurvivesANewPump` | A latched slow start is stored at byte 224. A new pump comes back faulted and ignores `turnOn` |
