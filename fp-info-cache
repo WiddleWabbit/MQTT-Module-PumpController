@@ -1,4 +1,4 @@
-26603865905622132
+26614648395409134
 3PEAK OpAmps
 S5TSOT23-5-A_TPK
 
@@ -2845,6 +2845,13 @@ Buzzer_Beeper
 Speaker_CUI_CMR-1206S-67
 Speaker, 30mW, 300-7000Hz, IP67 face, 12x6x2,25mm, https://www.cuidevices.com/product/resource/cmr-12062s-67.pdf
 speaker CUI
+0
+2
+2
+CJT Connectors
+PinHeader_1x02_P2.54mm_Vertical_Male
+Through hole straight pin header, 1x02, 2.54mm pitch, single row
+Through hole pin header THT 1x02 2.54mm single row
 0
 2
 2
@@ -60906,6 +60913,13 @@ SOD-323F
 0
 2
 2
+GUANGDONG HOTTECH Diodes
+SOD-123
+SOD-123
+SOD-123
+0
+2
+2
 Heatsink
 Heatsink_35x26mm_1xFixation3mm_Fischer-SK486-35
 Heatsink, 35mm x 26mm, 1x Fixation 3mm, Fischer SK486-35
@@ -73996,6 +74010,13 @@ Connector
 0
 4
 4
+PHOENIX CONTACT Terminals
+1729157
+1729157
+Connector
+0
+5
+5
 PHOENIX CONTACT Terminals
 1984659
 1984659-3
@@ -96473,6 +96494,20 @@ Integrated Circuit
 0
 6
 6
+SUNLORD Inductors
+L_0603_1608Metric
+Inductor SMD 0603 (1608 Metric), square (rectangular) end terminal, IPC-7351 nominal, (Body size source: http://www.tortai-tech.com/upload/download/2011102023233369053.pdf), generated with kicad-footprint-generator
+inductor
+0
+2
+2
+SXN Inductors
+SMD,6x6mm
+SMD,6x6mm
+Inductor
+0
+2
+2
 Sensor
 ASAIR_AM2302_P2.54mm_Lead2.75mm_TabDown
 Temperature and humidity module, http://akizukidenshi.com/download/ds/aosong/AM2302.pdf
@@ -98713,6 +98748,13 @@ Integrated Circuit
 0
 10
 10
+TEXAS INSTRUMENTS ICs
+SOT-563
+DRL0006A
+Integrated Circuit
+0
+6
+6
 TEXAS INSTRUMENTS ICs
 SOT65P210X110-6N
 INA186A1IDCKR
