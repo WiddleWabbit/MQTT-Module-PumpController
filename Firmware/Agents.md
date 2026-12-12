@@ -27,7 +27,7 @@ This board is an I2C slave. The motherboard is the master.
 
 `src/main.cpp` is the composition root. It constructs the adapters, owns the pin constants and the other product settings, and calls each module through its public interface. It does not sequence the steps inside a module. A module does not invent those settings.
 
-One pass reads the pins the sketch owns and calls each module. `loop()` does not block. The host holds MOD low for only a few milliseconds.
+One pass reads the pins main owns and calls each module. `loop()` does not block. The host holds MOD low for only a few milliseconds.
 
 Folders, by role:
 
@@ -61,8 +61,6 @@ The image is built with `pio run -e Upload_UPDI`. That environment does not run 
 - Keep lines reasonably short. Match the indentation of the surrounding file.
 
 # Documentation
-Doc shape, filenames, and the guide/reference split are in `~/.grok/AGENTS.md`. This file does not list modules or pages. A new part adds its own guide and reference and links them from the index.
+Doc shape, filenames, and the guide/reference split are in `~/.grok/AGENTS.md`. This file does not list modules or pages.
 
-Pages already in `docs/` keep their names until a change is about documentation. New pages use the profile layout.
-
-This tree documents the daughter. The motherboard's master sequences stay in the motherboard tree. Name a `main.cpp` pin constant where the behaviour depends on it.
+In the docs, call `src/main.cpp` main. The guides describe this board. The motherboard's master sequences stay in the motherboard tree. A pin constant from `main.cpp` is named on the reference page where the behaviour depends on it.

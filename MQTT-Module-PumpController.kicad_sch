@@ -6,10 +6,391 @@
 	(paper "A4")
 	(title_block
 		(title "MQTT - Pump Controller - Module")
-		(date "2026-10-28")
-		(rev "1.1")
+		(date "2026-12-04")
+		(rev "3")
 	)
-	(lib_symbols)
+	(lib_symbols
+		(symbol "JLCPCB Basic:0603WAF0000T5E"
+			(pin_numbers
+				(hide yes)
+			)
+			(pin_names
+				(hide yes)
+			)
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(property "Reference" "R"
+				(at -1.27 6.604 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left top)
+				)
+			)
+			(property "Value" "0Ω 1/10W 1%"
+				(at -1.27 4.064 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left top)
+				)
+			)
+			(property "Footprint" "JLCPCB Basic:RESC1608X55N"
+				(at 13.97 -96.19 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left top)
+					(hide yes)
+				)
+			)
+			(property "Datasheet" ""
+				(at 13.97 -196.19 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left top)
+					(hide yes)
+				)
+			)
+			(property "Description" "Resistor SMD 0Ω 1/10W 1% 75V"
+				(at 5.08 -3.556 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "Height" ""
+				(at 13.97 -396.19 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left top)
+					(hide yes)
+				)
+			)
+			(property "Mouser Part Number" ""
+				(at 13.97 -496.19 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left top)
+					(hide yes)
+				)
+			)
+			(property "Mouser Price/Stock" ""
+				(at 13.97 -596.19 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left top)
+					(hide yes)
+				)
+			)
+			(property "Manufacturer" "UNI-ROYAL(Uniroyal Elec)"
+				(at 13.97 -696.19 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left top)
+					(hide yes)
+				)
+			)
+			(property "Manufacturer Part No" "0603WAF0000T5E"
+				(at 13.97 -796.19 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left top)
+					(hide yes)
+				)
+			)
+			(property "Package" "0603"
+				(at 5.334 -7.874 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "JLCPCB Part #" "C21189"
+				(at 5.334 -5.842 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "Part Type" "Basic"
+				(at 5.334 -10.16 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(symbol "0603WAF0000T5E_1_1"
+				(rectangle
+					(start 2.54 1.27)
+					(end 7.62 -1.27)
+					(stroke
+						(width 0.254)
+						(type solid)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(pin passive line
+					(at 0 0 0)
+					(length 2.54)
+					(name "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 10.16 0 180)
+					(length 2.54)
+					(name "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
+		(symbol "JST Jumpers:JM-2BK-61"
+			(pin_numbers
+				(hide yes)
+			)
+			(pin_names
+				(offset 0)
+				(hide yes)
+			)
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board no)
+			(property "Reference" "JP"
+				(at 0 1.905 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Value" "JM-2BK-61"
+				(at 0 -2.54 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Footprint" ""
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "Datasheet" "~"
+				(at 9.144 -14.732 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "Description" "Jumper, 2-pole, closed/bridged"
+				(at 0.254 -5.334 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "Manufacturer" "JST"
+				(at 0 -9.398 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "Manufacturer Part No" "JM-2BK-61"
+				(at 0 -11.684 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "JLCPCB Part #" "C265313"
+				(at 0.254 -13.97 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "Part Type" "Extended"
+				(at 0 -7.112 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "Package" "P=2.54mm"
+				(at 0.254 -16.002 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "ki_keywords" "Jumper SPST"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "ki_fp_filters" "Jumper* TestPoint*2Pads* TestPoint*Bridge*"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(symbol "JM-2BK-61_0_0"
+				(circle
+					(center -2.032 0)
+					(radius 0.508)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(circle
+					(center 2.032 0)
+					(radius 0.508)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+			)
+			(symbol "JM-2BK-61_0_1"
+				(arc
+					(start -1.524 0.254)
+					(mid 0 0.762)
+					(end 1.524 0.254)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+			)
+			(symbol "JM-2BK-61_1_1"
+				(pin passive line
+					(at -5.08 0 0)
+					(length 2.54)
+					(name "A"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 5.08 0 180)
+					(length 2.54)
+					(name "B"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
+	)
 	(bus_alias "I2C"
 		(members "SDA" "SCL")
 	)
@@ -58,26 +439,6 @@
 			(justify left top)
 		)
 		(uuid "1d41d7ae-5705-49b3-abcb-ac916823bd58")
-	)
-	(text_box "-"
-		(exclude_from_sim no)
-		(at 20.32 130.81 0)
-		(size 85.09 19.05)
-		(margins 0.9525 0.9525 0.9525 0.9525)
-		(stroke
-			(width -0.0001)
-			(type solid)
-		)
-		(fill
-			(type none)
-		)
-		(effects
-			(font
-				(size 2 2)
-			)
-			(justify left top)
-		)
-		(uuid "2b5fa35c-344a-4282-b6a2-7cb1fa8ed256")
 	)
 	(text_box "Summary:"
 		(exclude_from_sim no)
@@ -185,7 +546,7 @@
 		)
 		(uuid "e87eea99-7fb3-4a5c-aa02-2a145a16e6d0")
 	)
-	(text_box "Module for the ESP32 S3 based modular controller board.\nModule is designed to run a single lower power motor."
+	(text_box "Module for the ESP32 S3 based modular controller board.\nModule is designed to run a single lower power pump."
 		(exclude_from_sim no)
 		(at 20.32 40.64 0)
 		(size 104.14 15.24)
@@ -207,23 +568,13 @@
 	)
 	(bus
 		(pts
-			(xy 207.01 73.66) (xy 199.39 73.66)
+			(xy 210.82 73.66) (xy 199.39 73.66)
 		)
 		(stroke
 			(width 0)
 			(type default)
 		)
 		(uuid "02a20984-4560-4aa0-af59-585fc172ed9d")
-	)
-	(bus
-		(pts
-			(xy 157.48 104.14) (xy 157.48 81.28)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "05d2a40d-72a8-4031-954b-a38f755fd871")
 	)
 	(bus
 		(pts
@@ -237,7 +588,7 @@
 	)
 	(bus
 		(pts
-			(xy 199.39 50.8) (xy 210.82 50.8)
+			(xy 199.39 50.8) (xy 214.63 50.8)
 		)
 		(stroke
 			(width 0)
@@ -257,16 +608,6 @@
 	)
 	(bus
 		(pts
-			(xy 157.48 81.28) (xy 161.29 81.28)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "3c8771ef-541c-4843-b04e-fc5991322874")
-	)
-	(bus
-		(pts
 			(xy 223.52 43.18) (xy 205.74 43.18)
 		)
 		(stroke
@@ -277,13 +618,33 @@
 	)
 	(bus
 		(pts
-			(xy 214.63 50.8) (xy 223.52 50.8)
+			(xy 161.29 81.28) (xy 157.48 81.28)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "5e1e48b0-aae1-4a39-9aef-b69425e6eea2")
+	)
+	(bus
+		(pts
+			(xy 218.44 50.8) (xy 223.52 50.8)
 		)
 		(stroke
 			(width 0)
 			(type default)
 		)
 		(uuid "5ed4b421-95bb-4314-bfbf-92d0a5e80ca9")
+	)
+	(bus
+		(pts
+			(xy 207.01 104.14) (xy 207.01 77.47)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "67a922c1-0446-4844-b13e-fcc4e8db53ac")
 	)
 	(bus
 		(pts
@@ -307,7 +668,7 @@
 	)
 	(bus
 		(pts
-			(xy 210.82 50.8) (xy 210.82 104.14)
+			(xy 214.63 50.8) (xy 214.63 104.14)
 		)
 		(stroke
 			(width 0)
@@ -347,13 +708,23 @@
 	)
 	(bus
 		(pts
-			(xy 207.01 104.14) (xy 207.01 73.66)
+			(xy 210.82 104.14) (xy 210.82 73.66)
 		)
 		(stroke
 			(width 0)
 			(type default)
 		)
 		(uuid "b704ae0f-8dc1-4420-8c08-e3ab96b6f130")
+	)
+	(bus
+		(pts
+			(xy 207.01 77.47) (xy 199.39 77.47)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "bcd93cb7-fb2f-4636-ba80-e346f95dabe2")
 	)
 	(bus
 		(pts
@@ -367,7 +738,17 @@
 	)
 	(bus
 		(pts
-			(xy 214.63 104.14) (xy 214.63 50.8)
+			(xy 157.48 81.28) (xy 157.48 104.14)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "dc6f5010-c07c-4973-88cb-7924809a03bc")
+	)
+	(bus
+		(pts
+			(xy 218.44 104.14) (xy 218.44 50.8)
 		)
 		(stroke
 			(width 0)
@@ -394,6 +775,379 @@
 			(type default)
 		)
 		(uuid "fae2bb5c-5713-4e55-b072-704f63cc1c6d")
+	)
+	(symbol
+		(lib_id "JST Jumpers:JM-2BK-61")
+		(at 44.45 139.7 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board no)
+		(dnp no)
+		(fields_autoplaced yes)
+		(uuid "9a34152d-a54f-4156-88b1-405201d01ded")
+		(property "Reference" "JP102"
+			(at 44.45 134.62 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "Jumper"
+			(at 44.45 137.16 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 44.45 139.7 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 53.594 154.432 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Jumper, 2-pole, closed/bridged"
+			(at 44.704 145.034 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Manufacturer" "JST"
+			(at 44.45 149.098 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Manufacturer Part No" "JM-2BK-61"
+			(at 44.45 151.384 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "JLCPCB Part #" "C265313"
+			(at 44.704 153.67 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Part Type" "Extended"
+			(at 44.45 146.812 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Package" "P=2.54mm"
+			(at 44.704 155.702 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "11cdb2ed-b5ed-491e-a7ba-35df8fd78d24")
+		)
+		(pin "2"
+			(uuid "c2fead97-4802-40b7-80ad-7ef8ceb8f77d")
+		)
+		(instances
+			(project "MQTT-Module-PumpController"
+				(path "/fcdc4d99-6273-4901-9910-bd8fd00b962f"
+					(reference "JP102")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "JST Jumpers:JM-2BK-61")
+		(at 27.94 139.7 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board no)
+		(dnp no)
+		(fields_autoplaced yes)
+		(uuid "9f4f02c1-ed8a-423d-a981-f7919b75a99b")
+		(property "Reference" "JP101"
+			(at 27.94 134.62 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "Jumper"
+			(at 27.94 137.16 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 27.94 139.7 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 37.084 154.432 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Jumper, 2-pole, closed/bridged"
+			(at 28.194 145.034 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Manufacturer" "JST"
+			(at 27.94 149.098 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Manufacturer Part No" "JM-2BK-61"
+			(at 27.94 151.384 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "JLCPCB Part #" "C265313"
+			(at 28.194 153.67 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Part Type" "Extended"
+			(at 27.94 146.812 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Package" "P=2.54mm"
+			(at 28.194 155.702 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "1f7ba34d-5b22-4a8d-9c40-3a1ee1c7012d")
+		)
+		(pin "2"
+			(uuid "53e226e9-ba58-4ebe-b620-2ced857c42c5")
+		)
+		(instances
+			(project ""
+				(path "/fcdc4d99-6273-4901-9910-bd8fd00b962f"
+					(reference "JP101")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "JLCPCB Basic:0603WAF0000T5E")
+		(at 58.42 139.7 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board no)
+		(dnp no)
+		(fields_autoplaced yes)
+		(uuid "da9fdc10-d9bb-4338-94c0-2dc0dfc0edb3")
+		(property "Reference" "R101"
+			(at 63.5 133.35 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "0Ω 1/10W 1%"
+			(at 63.5 135.89 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "JLCPCB Basic:RESC1608X55N"
+			(at 72.39 235.89 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" ""
+			(at 72.39 335.89 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+				(hide yes)
+			)
+		)
+		(property "Description" "Resistor SMD 0Ω 1/10W 1% 75V"
+			(at 63.5 143.256 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Height" ""
+			(at 72.39 535.89 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+				(hide yes)
+			)
+		)
+		(property "Mouser Part Number" ""
+			(at 72.39 635.89 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+				(hide yes)
+			)
+		)
+		(property "Mouser Price/Stock" ""
+			(at 72.39 735.89 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+				(hide yes)
+			)
+		)
+		(property "Manufacturer" "UNI-ROYAL(Uniroyal Elec)"
+			(at 72.39 835.89 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+				(hide yes)
+			)
+		)
+		(property "Manufacturer Part No" "0603WAF0000T5E"
+			(at 72.39 935.89 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+				(hide yes)
+			)
+		)
+		(property "Package" "0603"
+			(at 63.754 147.574 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "JLCPCB Part #" "C21189"
+			(at 63.754 145.542 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Part Type" "Basic"
+			(at 63.754 149.86 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "f0db0ad9-5622-4330-b3ab-c26e81fdafdf")
+		)
+		(pin "2"
+			(uuid "b28166ae-2083-4af7-a364-f4fc77a159cb")
+		)
+		(instances
+			(project ""
+				(path "/fcdc4d99-6273-4901-9910-bd8fd00b962f"
+					(reference "R101")
+					(unit 1)
+				)
+			)
+		)
 	)
 	(sheet
 		(at 161.29 38.1)
@@ -452,7 +1206,7 @@
 		)
 		(pin "{Pressure_Sensor}" input
 			(at 199.39 50.8 0)
-			(uuid "42f32af6-8a4d-4631-b3a7-9e6043e24bb5")
+			(uuid "7237ee15-4e36-466e-aaac-3543d4748ec1")
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -470,7 +1224,7 @@
 	)
 	(sheet
 		(at 151.13 104.14)
-		(size 68.58 20.32)
+		(size 71.12 20.32)
 		(exclude_from_sim no)
 		(in_bom yes)
 		(on_board yes)
@@ -504,7 +1258,7 @@
 			)
 		)
 		(pin "{GEN}" bidirectional
-			(at 207.01 104.14 90)
+			(at 210.82 104.14 90)
 			(uuid "ddbf2a00-6d2d-4c64-95bf-992fd39ab215")
 			(effects
 				(font
@@ -524,7 +1278,7 @@
 			)
 		)
 		(pin "{PMP_Terminals}" output
-			(at 214.63 104.14 90)
+			(at 218.44 104.14 90)
 			(uuid "73b5f5a8-4696-40b1-bbc7-e822715047de")
 			(effects
 				(font
@@ -533,9 +1287,19 @@
 				(justify right)
 			)
 		)
-		(pin "{UPDI}" bidirectional
+		(pin "{ISP}" input
 			(at 157.48 104.14 90)
-			(uuid "779405ff-dbfb-4ed1-932a-8ecd95196cba")
+			(uuid "fd719f0f-0715-4901-aeef-1bde2c17aaf3")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(pin "{Sensor_Control}" output
+			(at 207.01 104.14 90)
+			(uuid "3cf54a89-7a83-4adf-b573-2be8df4f9647")
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -544,8 +1308,8 @@
 			)
 		)
 		(pin "{Pressure_Sensor}" output
-			(at 210.82 104.14 90)
-			(uuid "c93907c9-28ab-4926-be20-4af281e28568")
+			(at 214.63 104.14 90)
+			(uuid "52de07c5-ab2f-4a1e-8415-a24b178b503a")
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -699,16 +1463,6 @@
 				(justify left)
 			)
 		)
-		(pin "{UPDI}" bidirectional
-			(at 161.29 81.28 180)
-			(uuid "4b413fdd-dd7c-430d-9f2f-2a0a8c111066")
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
 		(pin "{SNS}" input
 			(at 161.29 77.47 180)
 			(uuid "01a63573-b11e-4798-9cfc-6f4c904e22a7")
@@ -717,6 +1471,26 @@
 					(size 1.27 1.27)
 				)
 				(justify left)
+			)
+		)
+		(pin "{ISP}" output
+			(at 161.29 81.28 180)
+			(uuid "014905ce-ebae-4d36-b8ac-0701d2891fbf")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(pin "{Sensor_Control}" output
+			(at 199.39 77.47 0)
+			(uuid "c9461ec9-f700-4b6b-a143-2bfb6c8d292a")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
 			)
 		)
 		(instances
