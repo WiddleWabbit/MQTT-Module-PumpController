@@ -4,7 +4,7 @@
 
 ## Summary
 
-This firmware runs on the ATtiny1614 pump daughterboard. The ESP32
+This firmware runs on the ATmega328PB pump daughterboard. The ESP32
 motherboard is the I2C master. Plugging the board in is enough for the
 motherboard to assign an address and identify a pump module.
 
@@ -18,16 +18,16 @@ Global construction runs before `setup()`. `ModuleLink` registers its
 master-write handler there. The slave stays off until `loop()` sees
 MOD low.
 
-The motherboard bus is TWI0 on the alternate pins. PA1 is SDA and PA2
-is SCL. PB0 and PB1 are the default TWI pins, and this board uses them
-for the pump. Arduino `Wire` is that peripheral. `AvrTwi0Slave` calls
-`Wire.pins` with `SDA_PIN` and `SCL_PIN` before it listens.
+The motherboard bus is schematic I2C1. On this chip that is TWI1,
+Arduino `Wire1`: PE0 is SDA and PE1 is SCL. PC4 and PC5 stay unused.
+The ISP pins are RESET, MISO, SCK, and MOSI. The sketch does not
+drive them.
 
 ## What it creates
 
 ```text
 main.cpp
-  AvrTwi0Slave    TWI0 adapter for IModuleSlavePort
+  AvrTwi1Slave    TWI1 adapter for IModuleSlavePort
   AvrPumpPort     enable, nPGD, lamps, and the sense pair
   AvrPumpStore    EEPROM totals
   Pump            switch, fault latch, lamps, and the run record
@@ -48,7 +48,8 @@ live in `test/test_desktop/fakes/`.
 
 `setup()` calls `AvrPumpPort::begin()`, which drives enable and both
 lamps low, leaves `nPGD` as an input, and starts the first sense
-pair. It then drives `SNS_PIN` low and holds `MOD_PIN` as an input
+pair. It then holds the sensor supply off, leaves the pressure pin
+an input, drives `SNS_PIN` low, and holds `MOD_PIN` as an input
 with pull-up.
 
 ```mermaid
@@ -77,7 +78,7 @@ port. The motherboard reads the sense line, which `SNS_PIN` holds low.
 The pump stores its phase, the run record, and the on-command time.
 Totals that have been saved also live in EEPROM, and so does the
 latched fault reason. The link stores the
-address and whether it has been assigned. The TWI0 adapter stores the
+address and whether it has been assigned. The TWI1 adapter stores the
 reply the host clocks out. Those stores are on the
 [pump](pump.md), [module link](module-link.md), and
 [slave port](slave-port.md) pages.

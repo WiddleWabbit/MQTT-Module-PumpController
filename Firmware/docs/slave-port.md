@@ -5,22 +5,22 @@
 ## Summary
 
 `IModuleSlavePort` is the seam between the link and the bus.
-`AvrTwi0Slave` is the TWI0 adapter. Desktop tests use
+`AvrTwi1Slave` is the TWI1 adapter. Desktop tests use
 `FakeModuleSlavePort`. The fake's `deliver` calls the same handler the
 driver's receive callback calls.
 
 ## Where it sits
 
-`main.cpp` constructs `AvrTwi0Slave` with `SDA_PIN` and `SCL_PIN` and
-passes it to `ModuleLink`. The link calls `enable`, `disable`,
-`setAddress`, and `setReply`. The driver calls the link back on a
-master write. Tests construct the fake in place of the driver.
+`main.cpp` constructs `AvrTwi1Slave` and passes it to `ModuleLink`. The
+link calls `enable`, `disable`, `setAddress`, and `setReply`. The
+driver calls the link back on a master write. Tests construct the fake
+in place of the driver.
 
 ## What it creates
 
 ```text
 IModuleSlavePort
-  AvrTwi0Slave          Wire on TWI0, alternate pins
+  AvrTwi1Slave          Wire1 on TWI1
   FakeModuleSlavePort   records calls
 ```
 
@@ -39,21 +39,21 @@ flowchart TD
   reply --> tx["onRequest clocks the copy out"]
 ```
 
-`setAddress` writes `TWI0.SADDR` from the stop callback and leaves the
-bus up. `disable` calls `Wire.end()` and clears the pull-ups.
+`setAddress` writes `TWAR1` from the stop callback and leaves the bus
+up. `disable` calls `Wire1.end()`.
 
 ## What is stored, and who reads it
 
-The driver keeps the handler, the reply bytes, the two pin numbers,
-and whether TWI0 is enabled. The host clocks the reply out on the next
-read. `TWI0.SADDR` is the address the peripheral acknowledges. The
-fake keeps the same calls so a test can read them.
+The driver keeps the handler, the reply bytes, and whether TWI1 is
+enabled. The host clocks the reply out on the next read. `TWAR1` is
+the address the peripheral acknowledges. The fake keeps the same calls
+so a test can read them.
 
-`SDA_PIN` and `SCL_PIN` name the motherboard-bus pins. `enable` passes
-them to `Wire.pins` so the peripheral moves off PB0 and PB1.
+`SDA_PIN` is PE0 and `SCL_PIN` is PE1, schematic I2C1. `Wire1` takes
+no pin argument, because TWI1's pins are fixed.
 
 ## See also
 
-- [Slave port reference](reference/slave-port.md) — `SADDR`, the alternate mux, what the fake records.
+- [Slave port reference](reference/slave-port.md) — `TWAR1`, pin names, what the fake records.
 - [Module link](module-link.md)
 - [Architecture](architecture.md)

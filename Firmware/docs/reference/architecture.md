@@ -12,9 +12,10 @@ and calls each once per pass.
 
 `setup` calls `pumpPort.begin()`, which drives enable and both lamps
 low, leaves `nPGD` an input, and starts the first sense pair, then
-drives `SNS_PIN` and configures `MOD_PIN`. `loop` samples `pump` with
+holds `SENSOR_VCC_PIN` low, leaves `PRESSURE_SENSOR_PIN` an input,
+drives `SNS_PIN`, and configures `MOD_PIN`. `loop` samples `pump` with
 interrupts off, reads `MOD_PIN`, and calls `ModuleLink::update`. The
-objects are `moduleSlave` (`AvrTwi0Slave`), `pumpPort`
+objects are `moduleSlave` (`AvrTwi1Slave`), `pumpPort`
 (`AvrPumpPort`), `pumpStore` (`AvrPumpStore`), `pump` (`Pump`), and
 `moduleLink` (`ModuleLink`).
 
@@ -27,7 +28,7 @@ are the link's states, on the [module link reference](module-link.md).
 
 1. Construction registers the master-write handler. The slave stays off. The pump phase is off. The constructor does not drive pins.
 2. `setup` calls `pumpPort.begin()`. Enable and both lamps go low. `PMP_STATUS_PIN` is an input. The first voltage conversion starts.
-3. `setup` sets `SNS_PIN` as an output driven low and `MOD_PIN` as an input with pull-up.
+3. `setup` drives `SENSOR_VCC_PIN` low, leaves `PRESSURE_SENSOR_PIN` an input, sets `SNS_PIN` as an output driven low, and sets `MOD_PIN` as an input with pull-up.
 4. Each `loop` calls `pump.update(millis())` with interrupts off. That call may program one changed EEPROM byte. It then reads `MOD_PIN` and calls the link. Both calls return without waiting.
 
 The host holds MOD low for `kModGateMaxMs` (5 ms). Because `loop` does
@@ -46,33 +47,38 @@ Declared in `src/main.cpp`.
 
 | Constant | Value | Port | Role |
 | --- | --- | --- | --- |
-| `SDA_PIN` | 8 | PA1 | Motherboard SDA, TWI0 alternate |
-| `SCL_PIN` | 9 | PA2 | Motherboard SCL, TWI0 alternate |
-| `MOD_PIN` | 2 | PA6 | Enumeration select, input pull-up |
-| `SNS_PIN` | 3 | PA7 | Seated detect, driven low |
-| `RESET_PIN` | 10 | PA3 | Reset button. This pass does not read it |
-| `PI_SNS_PIN` | 0 | PA4 | INA186 OUT. ADC0 AIN4. Pump current |
-| `PV_SNS_PIN` | 1 | PA5 | Pump-terminal divider. ADC0 AIN5 |
-| `P_WARN_PIN` | 4 | PB3 | Yellow warning lamp. High lights it. On while faulted |
-| `P_ON_PIN` | 5 | PB2 | Green run lamp. High lights it. On while running |
-| `PMP_EN_PIN` | 6 | PB1 | MCU side of the pressure AND gate. High is the command. Default TWI SDA |
-| `PMP_STATUS_PIN` | 7 | PB0 | LM5060 `nPGD`. Low means the switch has enhanced. Default TWI SCL |
+| `SDA_PIN` | 23 | PE0 | Motherboard SDA, schematic I2C1, TWI1. `Wire1` takes no pin argument |
+| `SCL_PIN` | 24 | PE1 | Motherboard SCL, schematic I2C1, TWI1. `Wire1` takes no pin argument |
+| `MOD_PIN` | 3 | PD3 | Enumeration select, input pull-up |
+| `SNS_PIN` | 4 | PD4 | Seated detect, driven low |
+| `SENSOR_VCC_PIN` | 2 | PD2 | Sensor supply, net `Sensor_VCC`. Output, held low |
+| `PRESSURE_SENSOR_PIN` | 16 | PC2 | Pressure switch, net `Pressure_Sensor`. Input. This image does not read it |
+| `PI_SNS_PIN` | 14 | PC0 | INA186 OUT. ADC0. Pump current |
+| `PV_SNS_PIN` | 15 | PC1 | Pump-terminal divider. ADC1 |
+| `P_WARN_PIN` | 8 | PB0 | Yellow warning lamp. High lights it. On while faulted |
+| `P_ON_PIN` | 9 | PB1 | Green run lamp. High lights it. On while running |
+| `PMP_EN_PIN` | 25 | PE2 | MCU side of the pressure AND gate. High is the command |
+| `PMP_STATUS_PIN` | 26 | PE3 | LM5060 `nPGD`. Low means the switch has enhanced |
 | `MODULE_TYPE` | `kTypePumpModule` | | Reported by `GET_IDENTITY` |
-| `BOARD_REVISION` | 2 | | High byte of `GET_IDENTITY` firmware |
-| `FIRMWARE_REVISION` | 3 | | Low byte of `GET_IDENTITY` firmware. The pair is `0x0203` |
+| `BOARD_REVISION` | 3 | | High byte of `GET_IDENTITY` firmware |
+| `FIRMWARE_REVISION` | 1 | | Low byte of `GET_IDENTITY` firmware. The pair is `0x0301` |
 | `PUMP_STATUS_LIMIT_MS` | 300 | | How long current may stay up while `nPGD` stays high |
 | `PUMP_COMMAND_LIMIT_MS` | 180000 | | How long held or running may continue after the last `SET_PUMP` on |
 
 The sense scale and the cycle thresholds are on the
 [pump reference](pump.md).
 
-`kTypePumpModule` is `0x0300` in `ModuleProtocol.h`. PA0 stays the UPDI
-pin.
+`kTypePumpModule` is `0x0300` in `ModuleProtocol.h`. MiniCore names
+PE0 `SDA1` and PE1 `SCL1`. PC4 and PC5 have no constants and stay
+inputs. PB3 (MOSI), PB4 (MISO), PB5 (SCK), and PC6 (reset) are the
+ISP pins. The sketch does not drive them.
 
-The image is an ATtiny1614 at 16 MHz from the internal oscillator.
-`Upload_UPDI` programs it with SerialUPDI at 115200 on COM3. `fuses`
-sets brown-out at 2.6 V and EEPROM save, and leaves the UPDI pin as
-UPDI. Those commands are in the firmware `README.md`.
+The image is an ATmega328PB at 8 MHz from the internal oscillator.
+PB6 and PB7 are open. `Upload_ISP` programs it with stk500v1 at
+19200 on COM3. `fuses_bootloader` sets no bootloader, brown-out
+2.7 V, and EEPROM save. The reset pin stays reset, SPI programming
+stays enabled, and the watchdog is not started by the fuses. Those
+commands are in the firmware `README.md`.
 
 ## Tests
 
@@ -83,7 +89,7 @@ Desktop cases and the command that runs them are on the
 The image build is:
 
 ```text
-pio run -e Upload_UPDI
+pio run -e Upload_ISP
 ```
 
 That environment does not run the desktop tests. The TWI interrupt

@@ -1,6 +1,6 @@
 #include "AvrPumpStore.h"
 
-#if defined(__AVR_ATtiny1614__)
+#if defined(__AVR_ATmega328PB__)
 
 #include <EEPROM.h>
 
@@ -19,7 +19,7 @@ uint8_t AvrPumpStore::read(uint16_t address)
   {
     return 0xFF;
   }
-  return EEPROM.read(static_cast<uint8_t>(address));
+  return EEPROM.read(static_cast<int>(address));
 }
 
 /**
@@ -35,7 +35,7 @@ void AvrPumpStore::write(uint16_t address, uint8_t value)
   {
     return;
   }
-  EEPROM.update(static_cast<uint8_t>(address), value);
+  EEPROM.update(static_cast<int>(address), value);
 }
 
 #endif

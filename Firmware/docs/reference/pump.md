@@ -5,14 +5,16 @@
 ## Purpose
 
 Drives the MCU side of the pressure AND gate from current and `nPGD`,
-and keeps a run record the motherboard can read. `PB1` is that enable.
-The gate output is LM5060 enable. `PB0` is `nPGD`, active low, pulled
+and keeps a run record the motherboard can read. `PE2` is that enable.
+The gate output is LM5060 enable. `PE3` is `nPGD`, active low, pulled
 up on the board. Low means the switch has enhanced.
 
-There is no pressure pin. Current on the shunt is how the firmware
-tells that the motor is conducting. A hardware overcurrent latch and
-a normal pressure stop look the same at the moment current falls:
-`nPGD` rises and enable is still high. The phase stays held.
+`PC2` is the pressure switch. This image leaves it an input and does
+not read it. `PD2` is the sensor supply, held low. Current on the
+shunt is how the firmware tells that the motor is conducting. A
+hardware overcurrent latch and a normal pressure stop look the same
+at the moment current falls: `nPGD` rises and enable is still high.
+The phase stays held.
 `RESET_PUMP` is what cycles enable and clears an LM5060 latch.
 
 Frame bytes are on the [module link reference](module-link.md). The
@@ -35,7 +37,7 @@ Those calls may run from the TWI interrupt. `main.cpp` calls
 `update` with interrupts off.
 
 `IPumpPort` is `setEnable`, `statusIsLow`, `setRunningLamp`,
-`setWarningLamp`, and `readSense`. `AvrPumpPort` is the ATtiny
+`setWarningLamp`, and `readSense`. `AvrPumpPort` is the ATmega328PB
 adapter. `FakePumpPort` records the same calls and stays fresh, so
 every desktop `update` samples. The AVR driver clears fresh and
 starts the next pair only when the ADC is idle and at least 1 ms
@@ -48,15 +50,16 @@ byte that changes can stall the CPU for the program, about 3.4 ms.
 
 `AvrPumpPort::begin()` drives enable and both lamps low, leaves the
 status pin an input with no internal pull-up, and starts the first
-sense pair. ADC0 is 10-bit, VDD reference, prescaler 16 (1 MHz from
-the 16 MHz clock), sample length 8. Voltage (AIN5) converts first,
-then current (AIN4). The result interrupt stores one result and
-starts the current conversion. The digital input buffers on the
-sense pins stay enabled. The divider and the INA186 drive them.
+sense pair. The ADC is 10-bit, AVCC reference, prescaler 64
+(125 kHz from the 8 MHz clock). AREF is a capacitor to ground.
+Voltage (ADC1, PC1) converts first, then current (ADC0, PC0). The
+result interrupt stores one result and starts the current
+conversion. The digital input buffers on the sense pins stay
+enabled. The divider and the INA186 drive them.
 
 ## States
 
-| Phase | Enable | `state()` | Green `PB2` | Yellow `PB3` |
+| Phase | Enable | `state()` | Green `PB1` | Yellow `PB0` |
 | --- | --- | --- | --- | --- |
 | Off | low | `0` off | off | off |
 | Held | high | `1` on | off | off |

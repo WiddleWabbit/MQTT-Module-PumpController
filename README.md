@@ -6,13 +6,13 @@ Module for the [MQTT Modular Controller Board](https://github.com/WiddleWabbit/M
 
 ## Features
 
-- ATtiny1614 microcontroller
-- I²C communication with motherboard (SDA/SCL)
+- ATmega328PB microcontroller
+- I²C communication with motherboard on TWI1 (PE0 SDA, PE1 SCL)
 - N-channel MOSFET + LM5060 high-side driver for pump control
 - Overvoltage, undervoltage, and overcurrent protection
 - Flyback diode, TVS, and filtering on pump output
 - Green LED (pump running) and yellow LED (fault)
-- 3-pin UPDI programming interface
+- ISP programming on the module header (RESET, MISO, SCK, MOSI)
 - Adjustable passives for different pumps
 - Maximum continuous pump current: 5 A
 
@@ -20,10 +20,10 @@ Module for the [MQTT Modular Controller Board](https://github.com/WiddleWabbit/M
 
 ### Core Components
 
-- **Microcontroller**: ATtiny1614
+- **Microcontroller**: ATmega328PB, 8 MHz internal oscillator. The crystal pins are open
 - **Pump Driver**: N-channel MOSFET paired with LM5060
 - **Maximum Pump Current**: 5 A continuous
-- **Programming**: 3-pin UPDI on PA0 (default fuse configuration: RSTPINCFG in FUSE.SYSCFG0 = 0x1)
+- **Programming**: ISP on the module header. The firmware does not drive RESET, MISO, SCK, or MOSI. Those pins are only for the programmer. Brown-out is 2.7 V and EEPROM is kept across chip erase
 
 ### Protection (LM5060)
 
@@ -42,22 +42,29 @@ Module for the [MQTT Modular Controller Board](https://github.com/WiddleWabbit/M
 - Filtering and smoothing capacitors
 - 0 Ω resistor on output line (for testing / future provision)
 
-### Pin Mapping (ATtiny1614)
+### Pin Mapping (ATmega328PB)
 
-| Function              | Pin  |
-|-----------------------|------|
-| UPDI                  | PA0  |
-| SDA (I²C)             | PA1  |
-| SCL (I²C)             | PA2  |
-| Pump warning LED      | PA4  |
-| Pump running LED      | PA5  |
-| Motherboard GPIO      | PA6  |
-| Motherboard SNS       | PA7  |
+| Function | Port |
+| --- | --- |
+| Sensor supply | PD2 |
+| MOD | PD3 |
+| SNS | PD4 |
+| Yellow lamp | PB0 |
+| Green lamp | PB1 |
+| Current sense | PC0 |
+| Voltage sense | PC1 |
+| Pressure sense | PC2 |
+| SDA | PE0 |
+| SCL | PE1 |
+| Pump enable | PE2 |
+| Power-good | PE3 |
+
+PC4 and PC5 are unused inputs. PB3 (MOSI), PB4 (MISO), PB5 (SCK), and PC6 (RESET) are the ISP pins. The firmware leaves them alone.
 
 ### Communication
 
-- I²C (SDA/SCL) to motherboard
-- Motherboard sense (SNS) and general-purpose modular pin connected as listed above
+- I²C on TWI1 (PE0 SDA, PE1 SCL) to the motherboard
+- Motherboard sense (SNS) and MOD connected as listed above
 
 ### Indicators
 
@@ -66,11 +73,12 @@ Module for the [MQTT Modular Controller Board](https://github.com/WiddleWabbit/M
 
 ## Setup and Build
 
-**Firmware**: Not yet implemented (TBA).
+**Firmware**: [Firmware/README.md](Firmware/README.md).
 
 **Programming**:
-- Use 3-pin UPDI interface on PA0
-- Default fuse settings support UPDI (no change required)
+- ISP on the module header, through an Arduino as ISP
+- Burn fuses with `pio run -e fuses_bootloader -t fuses`
+- Upload with `pio run -e Upload_ISP -t upload`
 
 **Hardware Notes**:
 - Capacitors and resistors may be adjusted for different pumps

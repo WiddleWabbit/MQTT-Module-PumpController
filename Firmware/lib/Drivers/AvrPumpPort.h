@@ -6,15 +6,15 @@
 
 /**
  * MCU side of the pressure AND gate, nPGD, the two lamps, and the
- * pump sense pair on the ATtiny1614. nPGD is open-drain and the
+ * pump sense pair on the ATmega328PB. nPGD is open-drain and the
  * board pulls it up, so the status pin is an input with no internal
  * pull-up. High on a lamp pin lights that lamp.
  *
- * The sense pair is ADC0, 10-bit, VDD reference. Voltage is converted
- * first, then current. begin() starts the first pair. readSense()
- * does not wait. A new pair starts only when the previous one has
- * finished and at least 1 ms has passed, so a long run of samples
- * fits in a uint32 sum.
+ * The sense pair is the ADC, 10-bit, AVCC reference. AREF is only a
+ * capacitor to ground. Voltage is converted first, then current.
+ * begin() starts the first pair. readSense() does not wait. A new
+ * pair starts only when the previous one has finished and at least
+ * 1 ms has passed, so a long run of samples fits in a uint32 sum.
  */
 class AvrPumpPort : public IPumpPort
 {
@@ -81,7 +81,7 @@ public:
   PumpSense readSense() override;
 
   /**
-   * ADC0 result entry. Forwards to the port begin() armed.
+   * ADC result entry. Forwards to the port begin() armed.
    *
    * @return Nothing.
    */

@@ -5,7 +5,7 @@
 
 /**
  * I2C slave port used by the module link. The desktop fake records calls.
- * The AVR driver talks to TWI0. One handler receives master writes.
+ * The AVR driver talks to TWI1. One handler receives master writes.
  */
 class IModuleSlavePort
 {

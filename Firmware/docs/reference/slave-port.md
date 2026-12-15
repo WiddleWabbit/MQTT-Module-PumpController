@@ -5,7 +5,7 @@
 ## Purpose
 
 One slave port, two adapters. The link enables TWI, commits an address,
-and queues a reply. `AvrTwi0Slave` does that on TWI0.
+and queues a reply. `AvrTwi1Slave` does that on TWI1.
 `FakeModuleSlavePort` records the same calls.
 
 ## Classes
@@ -20,59 +20,47 @@ and queues a reply. `AvrTwi0Slave` does that on TWI0.
 | `setReply(frame, length)` | Copy the next reply. The pointer is valid only for this call |
 | `setMasterWriteHandler(handler, context)` | One handler. A later call replaces it |
 
-`AvrTwi0Slave(sdaPin, sclPin)` implements that on `Wire`.
-`FakeModuleSlavePort` records `enable`, `disable`, `setAddress`, and
-`setReply`. `deliver` invokes the registered handler.
+`AvrTwi1Slave` implements that on `Wire1`. `FakeModuleSlavePort`
+records `enable`, `disable`, `setAddress`, and `setReply`. `deliver`
+invokes the registered handler.
 
 ## States
 
 The driver starts disabled. `enable` selects this instance, clears the
-reply length, calls `Wire.pins` and `Wire.usePullups`, then
-`Wire.begin(address7bit, false)`, and registers `onReceive` and
-`onRequest`. `disable` calls `Wire.end()`, clears the two pull-ups,
-and clears the enabled flag. `setAddress` writes `TWI0.SADDR` only
-while enabled.
+reply length, calls `Wire1.begin(address7bit)`, and registers
+`onReceive` and `onRequest`. `disable` calls `Wire1.end()` and clears
+the enabled flag. `setAddress` writes `TWAR1` only while enabled.
 
 ## Sequences
 
-`enable` calls `Wire.pins` before `Wire.begin`. `begin` prepares the
-pins from the mux that is already selected. The `false` argument
-leaves general call off.
+`setAddress` writes `TWAR1` as `address7bit << 1`. Bit 0 stays clear,
+so general call stays off. The write is safe from the stop callback.
+It does not call `Wire1.end()`.
 
-`setAddress` writes `TWI0.SADDR` as `address7bit << 1`. Bit 0 stays
-clear, so general call stays off. The write is safe from the stop
-callback. It does not call `Wire.begin` again: a second `begin` while
-the client is already enabled returns without changing `SADDR`.
+`disable` stops TWI1. The pins return to inputs with the internal
+pull-ups off. The motherboard's 4.7 kΩ resistors hold the bus.
 
-On this core, `onReceive` runs when the next address or STOP arrives.
-A repeated-start read then calls `onRequest` in that same interrupt,
-after the write handler returns. `setReply` is in place before the
-host clocks the 19 bytes. A `SET_ADDRESS` STOP commits `SADDR` before
-the next START.
+`enable` turns on the internal pull-ups on both TWI1 pins, in parallel
+with those resistors.
 
-`disable` stops TWI0. The pins stay inputs, and the internal pull-ups
-are cleared. The motherboard's 4.7 kΩ resistors hold the bus.
-
-`enable` turns on the internal pull-ups on `SDA_PIN` and `SCL_PIN`, in
-parallel with those resistors.
-
-`_onReceive` reads the bytes `Wire` has and calls the handler. A
+`_onReceive` reads the bytes `Wire1` has and calls the handler. A
 missing instance or a missing handler returns. `_onRequest` clocks out
 the stored reply. A reply length of 0 sends nothing.
 
-The default TWI pins are PB1 (SDA) and PB0 (SCL). This board uses
-those pins for the pump. `SDA_PIN` is PA1 and `SCL_PIN` is PA2, which
-is alternate mux 1.
+PE0 is SDA1 and PE1 is SCL1. That is the TWI1 peripheral, MiniCore's
+`SDA1` and `SCL1`, and the motherboard header. `Wire1.begin()` connects
+that peripheral. `SDA_PIN` and `SCL_PIN` in `main.cpp` name those pins.
+`Wire1` takes no pin arguments.
 
 ## Errors
 
 `setReply` with a null frame stores a length of 0, so the next read
 sends nothing. A length above `kMaxFrameBytes` is stored as 19 bytes.
 
-`setAddress` while disabled does not write `TWI0.SADDR`.
+`setAddress` while disabled does not write `TWAR1`.
 
-`_onReceive` passes the handler the number of bytes read from `Wire`.
-When `Wire`'s count is larger than that, the count is the length
+`_onReceive` passes the handler the number of bytes read from `Wire1`.
+When `Wire1`'s count is larger than that, the count is the length
 instead. Only the first `kMaxFrameBytes` are stored. The link then
 applies its length check to that buffer.
 
@@ -81,10 +69,9 @@ The handler runs in the TWI interrupt and finishes inside
 
 ## Configuration
 
-The address comes from the link: `kUnconfiguredAddress`, then the
-assigned address. The pin numbers come from the constructor. The
-sketch passes `SDA_PIN` and `SCL_PIN`, listed on the
-[architecture reference](architecture.md).
+The driver has no product settings. The address comes from the link:
+`kUnconfiguredAddress`, then the assigned address. Pin constants are
+on the [architecture reference](architecture.md).
 
 The part's Wire buffer is 32 bytes. The host reads 19.
 
@@ -93,12 +80,12 @@ The part's Wire buffer is 32 bytes. The host reads 19.
 There is no separate driver test. The module-link tests drive
 `FakeModuleSlavePort`. The cases are on the
 [module link reference](module-link.md). The interrupt path is not
-executed on the desktop. `pio run -e Upload_UPDI` compiles
-`AvrTwi0Slave`.
+executed on the desktop. `pio run -e Upload_ISP` compiles
+`AvrTwi1Slave`.
 
 ## Source
 
 - `lib/Interfaces/IModuleSlavePort.h`
-- `lib/Drivers/AvrTwi0Slave.h`
-- `lib/Drivers/AvrTwi0Slave.cpp`
+- `lib/Drivers/AvrTwi1Slave.h`
+- `lib/Drivers/AvrTwi1Slave.cpp`
 - `test/test_desktop/fakes/FakeModuleSlavePort.h`

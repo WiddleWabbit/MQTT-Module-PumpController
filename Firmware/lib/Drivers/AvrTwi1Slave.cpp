@@ -1,11 +1,12 @@
-#include "AvrTwi0Slave.h"
+#include "AvrTwi1Slave.h"
 
-#if defined(__AVR_ATtiny1614__)
+#if defined(__AVR_ATmega328PB__)
 
 #include <Arduino.h>
-#include <Wire.h>
+#include <Wire1.h>
+#include <avr/io.h>
 
-AvrTwi0Slave* AvrTwi0Slave::_instance = nullptr;
+AvrTwi1Slave* AvrTwi1Slave::_instance = nullptr;
 
 
 // ========== Construction ==========
@@ -13,14 +14,9 @@ AvrTwi0Slave* AvrTwi0Slave::_instance = nullptr;
 /**
  * Creates a disabled slave. The link registers the write handler
  * before MOD can go low.
- *
- * @param sdaPin Motherboard SDA. SDA_PIN in main.cpp.
- * @param sclPin Motherboard SCL. SCL_PIN in main.cpp.
  */
-AvrTwi0Slave::AvrTwi0Slave(uint8_t sdaPin, uint8_t sclPin)
-  : _sdaPin(sdaPin),
-    _sclPin(sclPin),
-    _writeHandler(nullptr),
+AvrTwi1Slave::AvrTwi1Slave()
+  : _writeHandler(nullptr),
     _writeContext(nullptr),
     _replyLength(0),
     _enabled(false)
@@ -35,54 +31,47 @@ AvrTwi0Slave::AvrTwi0Slave(uint8_t sdaPin, uint8_t sclPin)
 // ========== Public API ==========
 
 /**
- * Selects the alternate mux, starts Wire at address7bit, and
- * registers the receive and request callbacks. General call stays off.
+ * Starts Wire1 at address7bit and registers the receive and request
+ * callbacks.
  *
  * @param address7bit 7-bit address to acknowledge.
  * @return Nothing.
  */
-void AvrTwi0Slave::enable(uint8_t address7bit)
+void AvrTwi1Slave::enable(uint8_t address7bit)
 {
   _instance = this;
   _replyLength = 0;
-  // begin() reads the mux when it prepares the pins, so the swap
-  // has to be in place first. The second argument leaves general
-  // call off. A later begin() would not change SADDR.
-  Wire.pins(_sdaPin, _sclPin);
-  Wire.usePullups();
-  Wire.begin(address7bit, false);
-  Wire.onReceive(AvrTwi0Slave::_onReceive);
-  Wire.onRequest(AvrTwi0Slave::_onRequest);
+  Wire1.begin(address7bit);
+  Wire1.onReceive(AvrTwi1Slave::_onReceive);
+  Wire1.onRequest(AvrTwi1Slave::_onRequest);
   _enabled = true;
 }
 
 /**
- * Stops TWI0 and clears the pin pull-ups. The pins stay inputs, so
- * the motherboard's 4.7 kΩ resistors hold the bus.
+ * Stops TWI1. The pins return to inputs with pull-ups off, so the
+ * motherboard's 4.7 kΩ resistors hold the bus.
  *
  * @return Nothing.
  */
-void AvrTwi0Slave::disable()
+void AvrTwi1Slave::disable()
 {
-  Wire.end();
-  _clearPullup(_sdaPin);
-  _clearPullup(_sclPin);
+  Wire1.end();
   _enabled = false;
 }
 
 /**
- * Writes TWI0.SADDR. Safe from the stop callback.
+ * Writes TWAR1. Safe from the stop callback.
  *
  * @param address7bit Assigned 7-bit address.
  * @return Nothing.
  */
-void AvrTwi0Slave::setAddress(uint8_t address7bit)
+void AvrTwi1Slave::setAddress(uint8_t address7bit)
 {
   if (!_enabled)
   {
     return;
   }
-  TWI0.SADDR = static_cast<uint8_t>(address7bit << 1);
+  TWAR1 = static_cast<uint8_t>(address7bit << 1);
 }
 
 /**
@@ -92,7 +81,7 @@ void AvrTwi0Slave::setAddress(uint8_t address7bit)
  * @param length Number of bytes in frame, at most 19.
  * @return Nothing.
  */
-void AvrTwi0Slave::setReply(const uint8_t* frame, uint8_t length)
+void AvrTwi1Slave::setReply(const uint8_t* frame, uint8_t length)
 {
   if (frame == nullptr)
   {
@@ -120,7 +109,7 @@ void AvrTwi0Slave::setReply(const uint8_t* frame, uint8_t length)
  * @param context Pointer passed back to handler on each write.
  * @return Nothing.
  */
-void AvrTwi0Slave::setMasterWriteHandler(MasterWriteFn handler,
+void AvrTwi1Slave::setMasterWriteHandler(MasterWriteFn handler,
                                          void* context)
 {
   _writeHandler = handler;
@@ -135,10 +124,10 @@ void AvrTwi0Slave::setMasterWriteHandler(MasterWriteFn handler,
  * Reads the write and calls the registered handler. Runs from the
  * TWI interrupt.
  *
- * @param count Bytes Wire reported.
+ * @param count Bytes Wire1 reported.
  * @return Nothing.
  */
-void AvrTwi0Slave::_onReceive(int count)
+void AvrTwi1Slave::_onReceive(int count)
 {
   if (_instance == nullptr || _instance->_writeHandler == nullptr)
   {
@@ -152,9 +141,9 @@ void AvrTwi0Slave::_onReceive(int count)
     count = 0;
   }
 
-  while (Wire.available() > 0)
+  while (Wire1.available() > 0)
   {
-    const int value = Wire.read();
+    const int value = Wire1.read();
     if (length < module_protocol::kMaxFrameBytes)
     {
       buffer[length] = static_cast<uint8_t>(value);
@@ -174,35 +163,13 @@ void AvrTwi0Slave::_onReceive(int count)
  *
  * @return Nothing.
  */
-void AvrTwi0Slave::_onRequest()
+void AvrTwi1Slave::_onRequest()
 {
   if (_instance == nullptr || _instance->_replyLength == 0)
   {
     return;
   }
-  Wire.write(_instance->_reply, _instance->_replyLength);
-}
-
-
-// ========== Pins ==========
-
-/**
- * Clears the internal pull-up on one pin. disable() does this after
- * the peripheral releases the pin.
- *
- * @param pin Pin whose pull-up usePullups() turned on.
- * @return Nothing.
- */
-void AvrTwi0Slave::_clearPullup(uint8_t pin)
-{
-  PORT_t* port = digitalPinToPortStruct(pin);
-  const uint8_t bitPos = digitalPinToBitPosition(pin);
-  volatile uint8_t* pinCtrl = getPINnCTRLregister(port, bitPos);
-  if (pinCtrl == nullptr)
-  {
-    return;
-  }
-  *pinCtrl = static_cast<uint8_t>(*pinCtrl & ~PORT_PULLUPEN_bm);
+  Wire1.write(_instance->_reply, _instance->_replyLength);
 }
 
 #endif

@@ -1,6 +1,6 @@
 #include "AvrPumpPort.h"
 
-#if defined(__AVR_ATtiny1614__)
+#if defined(__AVR_ATmega328PB__)
 
 #include <Arduino.h>
 
@@ -58,23 +58,20 @@ void AvrPumpPort::begin()
   pinMode(_warningLampPin, OUTPUT);
   pinMode(_statusPin, INPUT);
 
-  _voltageMux = static_cast<uint8_t>(digitalPinToAnalogInput(_voltagePin));
-  _currentMux = static_cast<uint8_t>(digitalPinToAnalogInput(_currentPin));
+  _voltageMux = static_cast<uint8_t>(analogPinToChannel(_voltagePin));
+  _currentMux = static_cast<uint8_t>(analogPinToChannel(_currentPin));
   _active = this;
   _begun = true;
 
-  // 16 MHz / 16 is 1 MHz. SAMPCAP is required above 1 V. 10-bit is
-  // RESSEL clear. Sample length 8 clocks suits the low-impedance
-  // divider and the INA186. The digital input buffers stay on.
-  // The prescaler is changed while the ADC is disabled.
-  ADC0.CTRLA = 0;
-  ADC0.CTRLB = ADC_SAMPNUM_ACC1_gc;
-  ADC0.CTRLC = ADC_PRESC_DIV16_gc | ADC_REFSEL_VDDREF_gc | ADC_SAMPCAP_bm;
-  ADC0.CTRLD = ADC_INITDLY_DLY0_gc;
-  ADC0.SAMPCTRL = 0x08;
-  ADC0.INTFLAGS = ADC_RESRDY_bm;
-  ADC0.INTCTRL = ADC_RESRDY_bm;
-  ADC0.CTRLA = ADC_ENABLE_bm;
+  // 8 MHz / 64 is 125 kHz. AVCC is the reference. AREF is a
+  // capacitor to ground. 10-bit, right adjusted. The prescaler is
+  // set while the ADC is disabled. The digital input buffers stay on.
+  ADMUX = static_cast<uint8_t>(1U << REFS0);
+  ADCSRB = 0;
+  ADCSRA = static_cast<uint8_t>((1U << ADIF) | (1U << ADPS2) |
+                                (1U << ADPS1));
+  ADCSRA = static_cast<uint8_t>((1U << ADEN) | (1U << ADIE) |
+                                (1U << ADPS2) | (1U << ADPS1));
   _startVoltage();
 }
 
@@ -150,7 +147,7 @@ PumpSense AvrPumpPort::readSense()
 }
 
 /**
- * ADC0 result entry. Forwards to the port begin() armed.
+ * ADC result entry. Forwards to the port begin() armed.
  *
  * @return Nothing.
  */
@@ -175,15 +172,17 @@ void AvrPumpPort::serviceAdcInterrupt()
  */
 void AvrPumpPort::_onResult()
 {
-  const uint16_t counts = ADC0.RES;
-  ADC0.INTFLAGS = ADC_RESRDY_bm;
+  const uint8_t low = ADCL;
+  const uint16_t counts =
+      static_cast<uint16_t>(low | (static_cast<uint16_t>(ADCH) << 8));
+  ADCSRA |= static_cast<uint8_t>(1U << ADIF);
 
   if (_stage == kStageVoltage)
   {
     _voltageCounts = counts;
     _stage = kStageCurrent;
-    ADC0.MUXPOS = _currentMux;
-    ADC0.COMMAND = ADC_STCONV_bm;
+    ADMUX = static_cast<uint8_t>((1U << REFS0) | (_currentMux & 0x0F));
+    ADCSRA |= static_cast<uint8_t>(1U << ADSC);
     return;
   }
 
@@ -205,18 +204,18 @@ void AvrPumpPort::_startVoltage()
 {
   _stage = kStageVoltage;
   _lastStartMs = millis();
-  ADC0.MUXPOS = _voltageMux;
-  ADC0.INTFLAGS = ADC_RESRDY_bm;
-  ADC0.COMMAND = ADC_STCONV_bm;
+  ADMUX = static_cast<uint8_t>((1U << REFS0) | (_voltageMux & 0x0F));
+  ADCSRA |= static_cast<uint8_t>(1U << ADIF);
+  ADCSRA |= static_cast<uint8_t>(1U << ADSC);
 }
 
 
 // ========== Interrupt ==========
 
 /**
- * Forwards one ADC0 result into the armed port.
+ * Forwards one ADC result into the armed port.
  */
-ISR(ADC0_RESRDY_vect)
+ISR(ADC_vect)
 {
   AvrPumpPort::serviceAdcInterrupt();
 }
