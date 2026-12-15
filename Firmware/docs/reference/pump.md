@@ -412,6 +412,9 @@ is past those. Pins are on the
 | `testUndercurrentRestartsAfterThePumpStops` | Undercurrent time from the run that stopped does not carry into the next start |
 | `testOpenSwitchOvercurrentIsStuckOn` | 5000 mA with the switch open is stuck on at 100 ms, not overcurrent |
 | `testCurrentAfterTheSwitchOpensIsStuckOn` | Current still at 300 mA after the switch opens is stuck on at 100 ms |
+| `testOvercurrentAfterFiveMinutesFaults` | After five minutes at 12 V, 5000 mA for 60 ms is overcurrent. The stored reason comes back on a new pump |
+| `testOvercurrentCollapseAfterFiveMinutesFaults` | After five minutes settled, a high sample and a falling terminal is overcurrent. The stored reason comes back on a new pump |
+| `testUndercurrentAfterFiveMinutesFaults` | After five minutes with `nPGD` low, 12 V and no current for 1 s is undercurrent. The stored reason comes back on a new pump |
 
 Link cases for the three record commands are on the
 [module link reference](module-link.md).

@@ -11,6 +11,7 @@ namespace
 constexpr uint32_t kLimitMs = 300;
 constexpr uint32_t kCommandLimitMs = 3UL * 60UL * 1000UL;
 constexpr uint32_t kRestartLimitMs = 3000;
+constexpr uint32_t kFiveMinuteRunMs = 5UL * 60UL * 1000UL;
 constexpr uint16_t kFaultAddress = 224;
 constexpr uint16_t kLoadedCounts = 620;
 constexpr uint16_t kTwelveVoltCounts = 720;
@@ -2954,6 +2955,132 @@ void testCurrentAfterTheSwitchOpensIsStuckOn()
 }
 
 /**
+ * A healthy 4000 mA, 12 V run for five minutes. The command is
+ * refreshed at two and four minutes, which is inside the three
+ * minute age. The switch stays closed, so this is still the
+ * original start.
+ *
+ * @param rig Pump under test.
+ * @return Nothing.
+ */
+void runFiveMinutes(Rig& rig)
+{
+  constexpr uint32_t kTwoMinutes = 2UL * 60UL * 1000UL;
+  constexpr uint32_t kFourMinutes = 4UL * 60UL * 1000UL;
+  rig.port.currentCounts = kLoadedCounts;
+  rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.port.switchHigh = true;
+  rig.port.statusLow = true;
+  rig.pump.update(0);
+  rig.pump.turnOn();
+  rig.pump.update(kTwoMinutes);
+  expectRunning(rig);
+  rig.pump.turnOn();
+  rig.pump.update(kFourMinutes);
+  expectRunning(rig);
+  rig.pump.turnOn();
+  rig.pump.update(kFiveMinuteRunMs);
+  expectRunning(rig);
+}
+
+/**
+ * Byte 224 holds the reason. A new pump on that store comes back
+ * faulted and ignores turnOn. RAM from the previous pump is gone.
+ *
+ * @param port Port the first pump drove.
+ * @param store Store the first pump wrote.
+ * @param reason Fault code expected after the reload.
+ * @return Nothing.
+ */
+void expectReasonSurvivesRestart(FakePumpPort& port, FakePumpStore& store,
+                                 uint8_t reason)
+{
+  TEST_ASSERT_EQUAL_UINT8(reason, store.read(kFaultAddress));
+  const PumpConfig config = makeConfig(kLimitMs, kCommandLimitMs);
+  Pump restarted(port, store, config);
+  restarted.update(0);
+  expectFaulted(port, restarted, reason);
+  port.switchHigh = true;
+  port.statusLow = true;
+  restarted.turnOn();
+  expectFaulted(port, restarted, reason);
+}
+
+/**
+ * After five minutes at 4000 mA and 12 V, 5000 mA for 60 ms is still
+ * overcurrent. 59 ms stays running. The reason is stored and a new
+ * pump comes back faulted. 775 counts is 5000 mA.
+ *
+ * @return Nothing.
+ */
+void testOvercurrentAfterFiveMinutesFaults()
+{
+  constexpr uint16_t kOverCounts = 775;
+  Rig rig;
+  runFiveMinutes(rig);
+
+  rig.port.currentCounts = kOverCounts;
+  rig.pump.update(kFiveMinuteRunMs);
+  rig.pump.update(kFiveMinuteRunMs + 59);
+  expectRunning(rig);
+  rig.pump.update(kFiveMinuteRunMs + 60);
+
+  expectFault(rig);
+  expectReasonSurvivesRestart(rig.port, rig.store,
+                              module_protocol::kPumpFaultOvercurrent);
+}
+
+/**
+ * After five minutes settled at 12 V, a high sample and then the
+ * terminal falling is still overcurrent. The reason is stored and
+ * a new pump comes back faulted.
+ *
+ * @return Nothing.
+ */
+void testOvercurrentCollapseAfterFiveMinutesFaults()
+{
+  constexpr uint16_t kOverCounts = 775;
+  Rig rig;
+  runFiveMinutes(rig);
+
+  rig.port.currentCounts = kOverCounts;
+  rig.pump.update(kFiveMinuteRunMs);
+  expectRunning(rig);
+
+  rig.port.currentCounts = 0;
+  rig.port.voltageCounts = 0;
+  rig.port.statusLow = false;
+  rig.pump.update(kFiveMinuteRunMs + 10);
+
+  expectFault(rig);
+  expectReasonSurvivesRestart(rig.port, rig.store,
+                              module_protocol::kPumpFaultOvercurrent);
+}
+
+/**
+ * After five minutes with nPGD low, 12 V and no current for 1 s is
+ * still undercurrent. 999 ms stays running. The reason is stored
+ * and a new pump comes back faulted.
+ *
+ * @return Nothing.
+ */
+void testUndercurrentAfterFiveMinutesFaults()
+{
+  Rig rig;
+  runFiveMinutes(rig);
+
+  rig.port.currentCounts = 0;
+  rig.pump.update(kFiveMinuteRunMs);
+  rig.pump.update(kFiveMinuteRunMs + 999);
+  expectRunning(rig);
+  rig.pump.update(kFiveMinuteRunMs + 1000);
+
+  expectFault(rig);
+  expectReasonSurvivesRestart(rig.port, rig.store,
+                              module_protocol::kPumpFaultUndercurrent);
+}
+
+/**
  * Runs the pump state-machine tests. The desktop main() calls this.
  *
  * @return Nothing.
@@ -3056,4 +3183,7 @@ void runPumpTests()
   RUN_TEST(testUndercurrentRestartsAfterThePumpStops);
   RUN_TEST(testOpenSwitchOvercurrentIsStuckOn);
   RUN_TEST(testCurrentAfterTheSwitchOpensIsStuckOn);
+  RUN_TEST(testOvercurrentAfterFiveMinutesFaults);
+  RUN_TEST(testOvercurrentCollapseAfterFiveMinutesFaults);
+  RUN_TEST(testUndercurrentAfterFiveMinutesFaults);
 }
