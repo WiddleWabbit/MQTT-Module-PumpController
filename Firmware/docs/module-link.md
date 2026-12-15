@@ -17,7 +17,7 @@ with the run record and do not refresh the on-command age. A payload
 on any of these reads is `BadLength`. A command this board does not
 implement returns `UnknownCmd`.
 
-The sketch reports board revision 2 and firmware revision 3. The
+The sketch reports board revision 3 and firmware revision 1. The
 worked identity frame, and the `0x0001` frame the desktop test
 still checks, are on the reference page.
 
@@ -25,7 +25,7 @@ The module includes no Arduino headers.
 
 ## Where it sits
 
-`main.cpp` constructs it with `AvrTwi0Slave`, the pump, `MODULE_TYPE`
+`main.cpp` constructs it with `AvrTwi1Slave`, the pump, `MODULE_TYPE`
 (`kTypePumpModule`), and `FIRMWARE_VERSION`. `loop()` calls
 `update(modIsLow)`. A master write arrives through the handler the
 constructor registered, from the TWI receive callback or from

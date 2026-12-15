@@ -6,30 +6,26 @@
 #include "ModuleProtocol.h"
 
 /**
- * TWI0 slave on the alternate pin pair. This board wires motherboard
- * SDA to PA1 and SCL to PA2. PB0 and PB1 are the default TWI pins and
- * are used by the pump, so enable() selects the alternate mux.
+ * TWI1 slave on PE0 (SDA) and PE1 (SCL).
  *
- * setAddress writes TWI0.SADDR directly. Wire.begin() ignores a second
- * call while the client is already on, so it cannot commit an address
- * from the stop callback. Bit 0 of SADDR stays clear, which leaves
- * general call off.
+ * Those are the silicon TWI1 pins and MiniCore's SDA1 and SCL1.
+ * Wire1 enables that peripheral. setAddress writes TWAR1 directly
+ * so the new address is committed from the stop callback without
+ * resetting the bus. General call stays off because bit 0 of TWAR1
+ * stays clear.
  */
-class AvrTwi0Slave : public IModuleSlavePort
+class AvrTwi1Slave : public IModuleSlavePort
 {
 public:
   /**
    * Creates a disabled slave. The link registers the write handler
    * before MOD can go low.
-   *
-   * @param sdaPin Motherboard SDA. SDA_PIN in main.cpp.
-   * @param sclPin Motherboard SCL. SCL_PIN in main.cpp.
    */
-  AvrTwi0Slave(uint8_t sdaPin, uint8_t sclPin);
+  AvrTwi1Slave();
 
   /**
-   * Selects the alternate mux, starts Wire at address7bit, and
-   * registers the receive and request callbacks. General call stays off.
+   * Starts Wire1 at address7bit and registers the receive and request
+   * callbacks.
    *
    * @param address7bit 7-bit address to acknowledge.
    * @return Nothing.
@@ -37,15 +33,15 @@ public:
   void enable(uint8_t address7bit) override;
 
   /**
-   * Stops TWI0 and clears the pin pull-ups. The pins stay inputs, so
-   * the motherboard's 4.7 kΩ resistors hold the bus.
+   * Stops TWI1. The pins return to inputs with pull-ups off, so the
+   * motherboard's 4.7 kΩ resistors hold the bus.
    *
    * @return Nothing.
    */
   void disable() override;
 
   /**
-   * Writes TWI0.SADDR. Safe from the stop callback.
+   * Writes TWAR1. Safe from the stop callback.
    *
    * @param address7bit Assigned 7-bit address.
    * @return Nothing.
@@ -76,7 +72,7 @@ private:
    * Reads the write and calls the registered handler. Runs from the
    * TWI interrupt.
    *
-   * @param count Bytes Wire reported.
+   * @param count Bytes Wire1 reported.
    * @return Nothing.
    */
   static void _onReceive(int count);
@@ -89,18 +85,7 @@ private:
    */
   static void _onRequest();
 
-  /**
-   * Clears the internal pull-up on one pin. disable() does this after
-   * the peripheral releases the pin.
-   *
-   * @param pin Pin whose pull-up usePullups() turned on.
-   * @return Nothing.
-   */
-  static void _clearPullup(uint8_t pin);
-
-  uint8_t _sdaPin;
-  uint8_t _sclPin;
-  static AvrTwi0Slave* _instance;
+  static AvrTwi1Slave* _instance;
   MasterWriteFn _writeHandler;
   void* _writeContext;
   uint8_t _reply[module_protocol::kMaxFrameBytes];

@@ -26,6 +26,7 @@ with interrupts off. The link calls `turnOn`, `turnOff`, `reset`,
 `state`, `readFault`, and the three record reads from the TWI
 interrupt.
 `setup()` calls `AvrPumpPort::begin()` before it drives `SNS_PIN`.
+It holds the sensor supply off and leaves the pressure pin an input.
 
 ## What it creates
 

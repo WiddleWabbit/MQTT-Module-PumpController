@@ -2,7 +2,7 @@
 
 #include "AvrPumpPort.h"
 #include "AvrPumpStore.h"
-#include "AvrTwi0Slave.h"
+#include "AvrTwi1Slave.h"
 #include "ModuleLink.h"
 #include "ModuleProtocol.h"
 #include "Pump.h"
@@ -10,41 +10,50 @@
 
 // ========== Board pins ==========
 
-// megaTinyCore numbers for the ATtiny1614. PA0 stays the UPDI pin.
+// MiniCore numbers for the ATmega328PB.
 //
-// Motherboard I2C is the alternate TWI0 pair. PB0 and PB1 are the
-// default TWI pins, and this board uses them for the pump.
-const uint8_t SDA_PIN = PIN_PA1;
-const uint8_t SCL_PIN = PIN_PA2;
-const uint8_t MOD_PIN = PIN_PA6;
-const uint8_t SNS_PIN = PIN_PA7;
+// Motherboard bus is schematic I2C1. It is the chip's TWI1 peripheral:
+// PE0 is SDA and PE1 is SCL. MiniCore names those SDA1 and SCL1.
+// Wire1 owns these pins in hardware.
+//
+// PB3, PB4, PB5, and PC6 are the ISP pins. This sketch does not drive
+// them. PC4 and PC5 stay unused inputs. PB6 and PB7 stay inputs.
+const uint8_t SDA_PIN = 23;
+const uint8_t SCL_PIN = 24;
+const uint8_t MOD_PIN = 3;
+const uint8_t SNS_PIN = 4;
 
-// On-board reset button. The hardware reset pin is PA0, which stays UPDI.
-const uint8_t RESET_PIN = PIN_PA3;
+// Sensor_VCC. An output held low so the pressure sensor stays off.
+const uint8_t SENSOR_VCC_PIN = 2;
 
-// INA186 OUT and the pump-terminal divider. ADC0 AIN4 and AIN5.
-const uint8_t PI_SNS_PIN = PIN_PA4;
-const uint8_t PV_SNS_PIN = PIN_PA5;
+// Pressure_Sensor. An input. This image does not read it.
+const uint8_t PRESSURE_SENSOR_PIN = 16;
+
+// INA186 OUT and the pump-terminal divider. ADC0 and ADC1, AVCC
+// reference. AREF is only a capacitor to ground.
+const uint8_t PI_SNS_PIN = 14;
+const uint8_t PV_SNS_PIN = 15;
 
 // Yellow warning LED and green pump-on LED. A high lights the LED.
-const uint8_t P_WARN_PIN = PIN_PB3;
-const uint8_t P_ON_PIN = PIN_PB2;
+const uint8_t P_WARN_PIN = 8;
+const uint8_t P_ON_PIN = 9;
 
 // MCU side of the pressure AND gate, and LM5060 nPGD.
-const uint8_t PMP_EN_PIN = PIN_PB1;
-const uint8_t PMP_STATUS_PIN = PIN_PB0;
+const uint8_t PMP_EN_PIN = 25;
+const uint8_t PMP_STATUS_PIN = 26;
 
-static_assert(SDA_PIN == 8, "PA1 is motherboard SDA.");
-static_assert(SCL_PIN == 9, "PA2 is motherboard SCL.");
-static_assert(MOD_PIN == 2, "PA6 is MOD.");
-static_assert(SNS_PIN == 3, "PA7 is SNS.");
-static_assert(RESET_PIN == 10, "PA3 is the reset button.");
-static_assert(PI_SNS_PIN == 0, "PA4 is pump current.");
-static_assert(PV_SNS_PIN == 1, "PA5 is pump voltage.");
-static_assert(P_WARN_PIN == 4, "PB3 is the yellow warning LED.");
-static_assert(P_ON_PIN == 5, "PB2 is the green pump-on LED.");
-static_assert(PMP_EN_PIN == 6, "PB1 is pump enable.");
-static_assert(PMP_STATUS_PIN == 7, "PB0 is pump status.");
+static_assert(SDA_PIN == 23, "PE0 is motherboard SDA.");
+static_assert(SCL_PIN == 24, "PE1 is motherboard SCL.");
+static_assert(MOD_PIN == 3, "PD3 is MOD.");
+static_assert(SNS_PIN == 4, "PD4 is SNS.");
+static_assert(SENSOR_VCC_PIN == 2, "PD2 is the sensor supply.");
+static_assert(PRESSURE_SENSOR_PIN == 16, "PC2 is the pressure switch.");
+static_assert(PI_SNS_PIN == 14, "PC0 is pump current.");
+static_assert(PV_SNS_PIN == 15, "PC1 is pump voltage.");
+static_assert(P_WARN_PIN == 8, "PB0 is the yellow warning LED.");
+static_assert(P_ON_PIN == 9, "PB1 is the green pump-on LED.");
+static_assert(PMP_EN_PIN == 25, "PE2 is pump enable.");
+static_assert(PMP_STATUS_PIN == 26, "PE3 is pump status.");
 
 
 // ========== Product settings ==========
@@ -52,8 +61,8 @@ static_assert(PMP_STATUS_PIN == 7, "PB0 is pump status.");
 const uint16_t MODULE_TYPE = module_protocol::kTypePumpModule;
 
 // Identity firmware bytes are board revision, then firmware revision.
-const uint8_t BOARD_REVISION = 2;
-const uint8_t FIRMWARE_REVISION = 3;
+const uint8_t BOARD_REVISION = 3;
+const uint8_t FIRMWARE_REVISION = 1;
 const uint16_t FIRMWARE_VERSION =
     static_cast<uint16_t>((static_cast<uint16_t>(BOARD_REVISION) << 8) |
                           FIRMWARE_REVISION);
@@ -96,7 +105,7 @@ const uint16_t PUMP_MILLIAMPS_DEN = 1023;
 
 // ========== Modules ==========
 
-AvrTwi0Slave moduleSlave(SDA_PIN, SCL_PIN);
+AvrTwi1Slave moduleSlave;
 AvrPumpPort pumpPort(PMP_EN_PIN, PMP_STATUS_PIN, P_ON_PIN, P_WARN_PIN,
                      PV_SNS_PIN, PI_SNS_PIN);
 AvrPumpStore pumpStore;
@@ -125,9 +134,10 @@ ModuleLink moduleLink(moduleSlave, pump, MODULE_TYPE, FIRMWARE_VERSION);
 // ========== Application ==========
 
 /**
- * Drives the pump idle, starts the sense pair, then SNS low so the
- * motherboard sees this module seated, and holds MOD as an input
- * with pull-up. Enable and both lamps are low. The slave stays off
+ * Drives the pump idle, starts the sense pair, holds the sensor
+ * supply off, then SNS low so the motherboard sees this module
+ * seated, and holds MOD as an input with pull-up. The pressure pin
+ * is an input. Enable and both lamps are low. The slave stays off
  * until MOD is low.
  *
  * @return Nothing.
@@ -135,6 +145,10 @@ ModuleLink moduleLink(moduleSlave, pump, MODULE_TYPE, FIRMWARE_VERSION);
 void setup()
 {
   pumpPort.begin();
+
+  digitalWrite(SENSOR_VCC_PIN, LOW);
+  pinMode(SENSOR_VCC_PIN, OUTPUT);
+  pinMode(PRESSURE_SENSOR_PIN, INPUT);
 
   pinMode(SNS_PIN, OUTPUT);
   digitalWrite(SNS_PIN, LOW);
