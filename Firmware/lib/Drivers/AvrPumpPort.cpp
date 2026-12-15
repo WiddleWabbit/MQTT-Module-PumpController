@@ -18,16 +18,21 @@ AvrPumpPort* AvrPumpPort::_active = nullptr;
  * @param warningLampPin Yellow lamp. P_WARN_PIN in main.cpp.
  * @param voltagePin Pump-terminal divider. PV_SNS_PIN in main.cpp.
  * @param currentPin INA186 OUT. PI_SNS_PIN in main.cpp.
+ * @param sensorSupplyPin Pressure-switch feed. SENSOR_VCC_PIN in main.cpp.
+ * @param pressurePin Pressure switch. PRESSURE_SENSOR_PIN in main.cpp.
  */
 AvrPumpPort::AvrPumpPort(uint8_t enablePin, uint8_t statusPin,
                          uint8_t runningLampPin, uint8_t warningLampPin,
-                         uint8_t voltagePin, uint8_t currentPin)
+                         uint8_t voltagePin, uint8_t currentPin,
+                         uint8_t sensorSupplyPin, uint8_t pressurePin)
   : _enablePin(enablePin),
     _statusPin(statusPin),
     _runningLampPin(runningLampPin),
     _warningLampPin(warningLampPin),
     _voltagePin(voltagePin),
     _currentPin(currentPin),
+    _sensorSupplyPin(sensorSupplyPin),
+    _pressurePin(pressurePin),
     _voltageMux(0),
     _currentMux(0),
     _voltageCounts(0),
@@ -43,8 +48,9 @@ AvrPumpPort::AvrPumpPort(uint8_t enablePin, uint8_t statusPin,
 // ========== Public API ==========
 
 /**
- * Drives enable and both lamps low, then makes those pins outputs.
- * The status pin is an input. Starts the first sense pair.
+ * Drives enable, the sensor supply, and both lamps low, then makes
+ * those pins outputs. The status pin and the pressure pin are
+ * inputs. Starts the first sense pair.
  *
  * @return Nothing.
  */
@@ -52,11 +58,14 @@ void AvrPumpPort::begin()
 {
   digitalWrite(_enablePin, LOW);
   pinMode(_enablePin, OUTPUT);
+  digitalWrite(_sensorSupplyPin, LOW);
+  pinMode(_sensorSupplyPin, OUTPUT);
   digitalWrite(_runningLampPin, LOW);
   pinMode(_runningLampPin, OUTPUT);
   digitalWrite(_warningLampPin, LOW);
   pinMode(_warningLampPin, OUTPUT);
   pinMode(_statusPin, INPUT);
+  pinMode(_pressurePin, INPUT);
 
   _voltageMux = static_cast<uint8_t>(analogPinToChannel(_voltagePin));
   _currentMux = static_cast<uint8_t>(analogPinToChannel(_currentPin));
@@ -84,6 +93,27 @@ void AvrPumpPort::begin()
 void AvrPumpPort::setEnable(bool on)
 {
   digitalWrite(_enablePin, on ? HIGH : LOW);
+}
+
+/**
+ * Drives the pressure-switch feed.
+ *
+ * @param on True to power the switch.
+ * @return Nothing.
+ */
+void AvrPumpPort::setSensorSupply(bool on)
+{
+  digitalWrite(_sensorSupplyPin, on ? HIGH : LOW);
+}
+
+/**
+ * Reads the pressure switch.
+ *
+ * @return True when the sense pin reads high.
+ */
+bool AvrPumpPort::switchIsHigh()
+{
+  return digitalRead(_pressurePin) == HIGH;
 }
 
 /**

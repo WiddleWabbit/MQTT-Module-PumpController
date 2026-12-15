@@ -12,9 +12,9 @@ struct PumpSense
 };
 
 /**
- * Pump switch, LM5060 nPGD input, the two lamps, and the sense
- * pair. The AVR driver is the board. Desktop tests use a fake.
- * No Arduino types.
+ * Pump enable, the pressure-switch feed and sense pin, LM5060
+ * nPGD, the two lamps, and the sense pair. The AVR driver is the
+ * board. Desktop tests use a fake. No Arduino types.
  */
 class IPumpPort
 {
@@ -31,7 +31,22 @@ public:
   virtual void setEnable(bool on) = 0;
 
   /**
-   * Reads nPGD. Low means the switch has enhanced.
+   * Drives the pressure-switch feed. High powers the switch.
+   *
+   * @param on True to power the switch.
+   * @return Nothing.
+   */
+  virtual void setSensorSupply(bool on) = 0;
+
+  /**
+   * Reads the pressure switch. High means it is conducting.
+   *
+   * @return True when the sense pin reads high.
+   */
+  virtual bool switchIsHigh() = 0;
+
+  /**
+   * Reads nPGD. Low means the MOSFET has enhanced.
    *
    * @return True when the status pin reads low.
    */

@@ -69,58 +69,68 @@ struct Rig
 };
 
 /**
- * Enable low, both lamps off, state off.
+ * Supply off, enable low, yellow off, state off. The green lamp
+ * follows power-good and is not part of this check.
  *
  * @param rig Pump under test.
  * @return Nothing.
  */
 void expectIdle(const Rig& rig)
 {
+  TEST_ASSERT_FALSE(rig.port.sensorSupply);
   TEST_ASSERT_FALSE(rig.port.enable);
-  TEST_ASSERT_FALSE(rig.port.runningLamp);
   TEST_ASSERT_FALSE(rig.port.warningLamp);
   TEST_ASSERT_EQUAL_UINT8(module_protocol::kPumpStateOff, rig.pump.state());
 }
 
 /**
- * Enable high, both lamps off, state on. Held, or running that has
- * not been sampled yet, both look like this until the phase moves.
+ * Supply on, enable on, phase held, yellow off, state on.
+ * The green lamp follows power-good.
  *
  * @param rig Pump under test.
  * @return Nothing.
  */
 void expectHeld(const Rig& rig)
 {
+  uint8_t now[8];
+  rig.pump.readNow(now);
+  TEST_ASSERT_TRUE(rig.port.sensorSupply);
   TEST_ASSERT_TRUE(rig.port.enable);
-  TEST_ASSERT_FALSE(rig.port.runningLamp);
   TEST_ASSERT_FALSE(rig.port.warningLamp);
+  TEST_ASSERT_EQUAL_UINT8(module_protocol::kPumpPhaseHeld, now[0]);
   TEST_ASSERT_EQUAL_UINT8(module_protocol::kPumpStateOn, rig.pump.state());
 }
 
 /**
- * Enable high, green on, yellow off, state on.
+ * Supply on, enable on, phase running, yellow off, state on.
+ * The green lamp follows power-good, so soft-start can be running
+ * with that lamp off.
  *
  * @param rig Pump under test.
  * @return Nothing.
  */
 void expectRunning(const Rig& rig)
 {
+  uint8_t now[8];
+  rig.pump.readNow(now);
+  TEST_ASSERT_TRUE(rig.port.sensorSupply);
   TEST_ASSERT_TRUE(rig.port.enable);
-  TEST_ASSERT_TRUE(rig.port.runningLamp);
   TEST_ASSERT_FALSE(rig.port.warningLamp);
+  TEST_ASSERT_EQUAL_UINT8(module_protocol::kPumpPhaseRunning, now[0]);
   TEST_ASSERT_EQUAL_UINT8(module_protocol::kPumpStateOn, rig.pump.state());
 }
 
 /**
- * Enable low, yellow on, green off, state fault.
+ * Supply off, enable low, yellow on, state fault. The green lamp
+ * follows power-good.
  *
  * @param rig Pump under test.
  * @return Nothing.
  */
 void expectFault(const Rig& rig)
 {
+  TEST_ASSERT_FALSE(rig.port.sensorSupply);
   TEST_ASSERT_FALSE(rig.port.enable);
-  TEST_ASSERT_FALSE(rig.port.runningLamp);
   TEST_ASSERT_TRUE(rig.port.warningLamp);
   TEST_ASSERT_EQUAL_UINT8(module_protocol::kPumpStateFault, rig.pump.state());
 }
@@ -136,8 +146,8 @@ void expectFault(const Rig& rig)
 void expectFaulted(const FakePumpPort& port, const Pump& pump,
                    uint8_t reason)
 {
+  TEST_ASSERT_FALSE(port.sensorSupply);
   TEST_ASSERT_FALSE(port.enable);
-  TEST_ASSERT_FALSE(port.runningLamp);
   TEST_ASSERT_TRUE(port.warningLamp);
   TEST_ASSERT_EQUAL_UINT8(module_protocol::kPumpStateFault, pump.state());
   uint8_t fault[2];
@@ -157,6 +167,7 @@ void expectFaulted(const FakePumpPort& port, const Pump& pump,
 void armLoaded(Rig& rig, uint32_t nowMs)
 {
   rig.port.currentCounts = kLoadedCounts;
+  rig.port.switchHigh = true;
   rig.pump.update(nowMs);
   rig.pump.turnOn();
   rig.pump.update(nowMs);
@@ -176,6 +187,7 @@ void runThenPressureStop(Rig& rig, uint32_t stopMs)
   rig.port.currentCounts = kLoadedCounts;
   rig.port.voltageCounts = kTwelveVoltCounts;
   rig.port.statusLow = true;
+  rig.port.switchHigh = true;
   rig.pump.update(0);
   rig.pump.turnOn();
   rig.pump.update(0);
@@ -185,6 +197,7 @@ void runThenPressureStop(Rig& rig, uint32_t stopMs)
   rig.port.currentCounts = 0;
   rig.port.voltageCounts = 0;
   rig.port.statusLow = false;
+  rig.port.switchHigh = false;
   rig.pump.update(fallMs);
   rig.pump.update(stopMs);
 }
@@ -300,27 +313,31 @@ void testSecondTurnOnDoesNotRestartTheWindow()
 
   TEST_ASSERT_EQUAL_UINT32(writes, rig.port.enableWrites);
   rig.pump.update(1000 + kLimitMs - 1);
-  expectHeld(rig);
+  expectRunning(rig);
   rig.pump.update(1000 + kLimitMs);
   expectFault(rig);
 }
 
 /**
- * nPGD falling inside the start window lights the green lamp.
+ * Power-good during soft-start lights the green lamp. The phase
+ * is already running because the switch conducts.
  *
  * @return Nothing.
  */
 void testStatusLowDuringStartTurnsGreenOn()
 {
   Rig rig;
+  rig.port.switchHigh = true;
   rig.pump.update(0);
   rig.pump.turnOn();
-  expectHeld(rig);
+  expectRunning(rig);
+  TEST_ASSERT_FALSE(rig.port.runningLamp);
 
   rig.port.statusLow = true;
   rig.pump.update(1);
 
   expectRunning(rig);
+  TEST_ASSERT_TRUE(rig.port.runningLamp);
 }
 
 /**
@@ -344,7 +361,7 @@ void testStatusHighThroughLimitFaults()
 }
 
 /**
- * The last millisecond before the limit is still held.
+ * The last millisecond before the limit is still running.
  *
  * @return Nothing.
  */
@@ -354,7 +371,7 @@ void testLimitBoundary()
   armLoaded(rig, 1000);
 
   rig.pump.update(1000 + kLimitMs - 1);
-  expectHeld(rig);
+  expectRunning(rig);
   rig.pump.update(1000 + kLimitMs);
   expectFault(rig);
 }
@@ -370,28 +387,31 @@ void testUnarmedLimitSampleDoesNotFault()
   Rig rig;
   rig.pump.update(0);
   rig.port.currentCounts = kLoadedCounts;
+  rig.port.switchHigh = true;
   rig.pump.turnOn();
 
   rig.pump.update(kLimitMs);
-  expectHeld(rig);
+  expectRunning(rig);
   rig.pump.update(kLimitMs + kLimitMs);
   expectFault(rig);
 }
 
 /**
- * nPGD already low at turnOn is running, green lamp on.
+ * A conducting switch at turnOn is running. Power-good has not
+ * arrived, so the green lamp stays off. A second turnOn stays.
  *
  * @return Nothing.
  */
-void testStatusLowAtTurnOnIsRunning()
+void testSwitchHighAtTurnOnIsRunning()
 {
   Rig rig;
   rig.pump.update(0);
-  rig.port.statusLow = true;
+  rig.port.switchHigh = true;
 
   rig.pump.turnOn();
 
   expectRunning(rig);
+  TEST_ASSERT_FALSE(rig.port.runningLamp);
   rig.pump.turnOn();
   expectRunning(rig);
 }
@@ -407,6 +427,7 @@ void testStatusBlipWhileRunningStaysOn()
   Rig rig;
   rig.pump.update(0);
   rig.port.currentCounts = kLoadedCounts;
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.turnOn();
   rig.pump.update(0);
@@ -440,6 +461,7 @@ void testStatusHighWhileRunningFaults()
   Rig rig;
   rig.pump.update(0);
   rig.port.currentCounts = kLoadedCounts;
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.turnOn();
   rig.pump.update(0);
@@ -453,20 +475,20 @@ void testStatusHighWhileRunningFaults()
 }
 
 /**
- * nPGD rising with no open cycle leaves held at once. It does not
- * wait out the load window.
+ * The switch opening with no open cycle leaves held at once. It
+ * does not wait out the load window.
  *
  * @return Nothing.
  */
-void testRunningWithNoCurrentGoesHeldWhenNpgdRises()
+void testSwitchOpenWithNoCurrentGoesHeld()
 {
   Rig rig;
   rig.pump.update(0);
-  rig.port.statusLow = true;
+  rig.port.switchHigh = true;
   rig.pump.turnOn();
   expectRunning(rig);
 
-  rig.port.statusLow = false;
+  rig.port.switchHigh = false;
   rig.pump.update(10);
   expectHeld(rig);
   rig.pump.update(10 + kLimitMs);
@@ -508,6 +530,7 @@ void testTurnOffFromHeldAndRunning()
   rig.pump.update(10000);
   expectIdle(rig);
 
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.turnOn();
   expectRunning(rig);
@@ -534,12 +557,13 @@ void testResetFromFaultOnAndOff()
   rig.pump.reset();
   expectIdle(rig);
 
+  rig.port.switchHigh = false;
   rig.port.currentCounts = 0;
   rig.pump.update(5000);
   rig.pump.turnOn();
   expectHeld(rig);
 
-  rig.port.statusLow = true;
+  rig.port.switchHigh = true;
   rig.pump.update(5001);
   expectRunning(rig);
 
@@ -565,7 +589,7 @@ void testLimitUsesUnsignedWrap()
   armLoaded(rig, kStart);
 
   rig.pump.update(kStart + kLimitMs - 1);
-  expectHeld(rig);
+  expectRunning(rig);
   rig.pump.update(kStart + kLimitMs);
   expectFault(rig);
 }
@@ -582,7 +606,7 @@ void testStatusLimitIsTheConstructorArgument()
   armLoaded(rig, 10);
 
   rig.pump.update(10 + kShortMs - 1);
-  expectHeld(rig);
+  expectRunning(rig);
   rig.pump.update(10 + kShortMs);
   expectFault(rig);
 }
@@ -597,6 +621,7 @@ void testCommandAgeBoundary()
 {
   Rig rig;
   rig.pump.update(0);
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.turnOn();
   expectRunning(rig);
@@ -621,6 +646,7 @@ void testRepeatedOnExtendsCommandAge()
 {
   Rig rig;
   rig.pump.update(0);
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.turnOn();
   const uint32_t writes = rig.port.enableWrites;
@@ -667,6 +693,7 @@ void testCommandLimitIsTheConstructorArgument()
   constexpr uint32_t kShortMs = 1000;
   Rig rig(kLimitMs, kShortMs);
   rig.pump.update(10);
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.turnOn();
 
@@ -709,6 +736,7 @@ void testStatusLowDoesNotRefreshCommandAge()
   rig.pump.turnOn();
   expectHeld(rig);
 
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.update(500);
   expectRunning(rig);
@@ -783,6 +811,7 @@ void testCommandAgeUsesUnsignedWrap()
   constexpr uint32_t kShortMs = 100;
   Rig rig(kLimitMs, kShortMs);
   rig.pump.update(kStart);
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.turnOn();
 
@@ -802,6 +831,7 @@ void testTurnOnAfterCommandAge()
   constexpr uint32_t kShortMs = 1000;
   Rig rig(kLimitMs, kShortMs);
   rig.pump.update(0);
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.turnOn();
   rig.pump.update(kShortMs);
@@ -825,10 +855,11 @@ void testHeldThenCurrentRiseStartsClean()
   rig.pump.update(30000);
   expectHeld(rig);
 
+  rig.port.switchHigh = true;
   rig.port.currentCounts = kLoadedCounts;
   rig.port.voltageCounts = kRampCounts;
   rig.pump.update(30000);
-  expectHeld(rig);
+  expectRunning(rig);
 
   rig.port.statusLow = true;
   rig.port.voltageCounts = kTwelveVoltCounts;
@@ -851,7 +882,8 @@ void testLoadedCurrentAndNpgdLowRuns()
   Rig rig;
   rig.port.voltageCounts = kTwelveVoltCounts;
   armLoaded(rig, 0);
-  expectHeld(rig);
+  expectRunning(rig);
+  TEST_ASSERT_FALSE(rig.port.runningLamp);
 
   rig.port.statusLow = true;
   rig.pump.update(100);
@@ -862,7 +894,8 @@ void testLoadedCurrentAndNpgdLowRuns()
   TEST_ASSERT_EQUAL_UINT8(module_protocol::kPumpPhaseRunning, now[0]);
   const uint8_t flags = static_cast<uint8_t>(
       module_protocol::kPumpFlagNpgdLow |
-      module_protocol::kPumpFlagEnableHigh);
+      module_protocol::kPumpFlagEnableHigh |
+      module_protocol::kPumpFlagSwitchHigh);
   TEST_ASSERT_EQUAL_UINT8(flags, now[1]);
   TEST_ASSERT_EQUAL_UINT16(12000, readBeU16(now + 2));
   TEST_ASSERT_EQUAL_UINT16(4000, readBeU16(now + 4));
@@ -871,7 +904,8 @@ void testLoadedCurrentAndNpgdLowRuns()
 
 /**
  * A current blip that ends before nPGD goes low is one failed
- * start. The phase stays held and the completed totals stay zero.
+ * start. The switch stays closed, so the phase stays running, and
+ * the completed totals stay zero.
  *
  * @return Nothing.
  */
@@ -883,9 +917,9 @@ void testCurrentBlipBeforeNpgdIsFailedStart()
   rig.pump.update(1000);
   rig.pump.update(1020);
 
-  expectHeld(rig);
+  expectRunning(rig);
   rig.pump.update(1000 + kLimitMs);
-  expectHeld(rig);
+  expectRunning(rig);
 
   uint8_t totals[16];
   rig.pump.readTotals(totals);
@@ -906,6 +940,7 @@ void testCurrentFallWithNpgdLowStaysRunning()
   Rig rig;
   rig.port.currentCounts = kLoadedCounts;
   rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.update(0);
   rig.pump.turnOn();
@@ -934,6 +969,7 @@ void testRunClosesIntoHeldWithRecord()
   Rig rig;
   rig.pump.update(0);
   rig.pump.turnOn();
+  rig.port.switchHigh = true;
   rig.port.currentCounts = kLoadedCounts;
   rig.port.voltageCounts = kRampCounts;
   rig.pump.update(1000);
@@ -949,6 +985,7 @@ void testRunClosesIntoHeldWithRecord()
   rig.port.statusLow = false;
   rig.pump.update(1020);
   expectRunning(rig);
+  rig.port.switchHigh = false;
   rig.pump.update(1200);
 
   expectHeld(rig);
@@ -977,6 +1014,7 @@ void testRunClosesIntoHeldWithRecord()
 
   rig.port.currentCounts = kLoadedCounts;
   rig.port.voltageCounts = kRampCounts;
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.update(2000);
   rig.pump.readCycle(cycle);
@@ -1041,6 +1079,7 @@ void testSoftStartUsesUnsignedWrap()
   Rig rig;
   rig.port.currentCounts = kLoadedCounts;
   rig.port.voltageCounts = kRampCounts;
+  rig.port.switchHigh = true;
   rig.pump.update(kStart);
   rig.pump.turnOn();
   rig.pump.update(kStart);
@@ -1066,6 +1105,7 @@ void testStaleSampleDoesNotExtendAverage()
   Rig rig;
   rig.port.currentCounts = kLoadedCounts;
   rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.update(0);
   rig.pump.turnOn();
@@ -1096,6 +1136,7 @@ void testPowerGoodWaitsForFreshSample()
   Rig rig;
   rig.port.currentCounts = kLoadedCounts;
   rig.port.voltageCounts = kRampCounts;
+  rig.port.switchHigh = true;
   rig.pump.update(1000);
   rig.pump.turnOn();
   rig.pump.update(1000);
@@ -1133,6 +1174,7 @@ void testZeroDebounceClosesOnTheSameSample()
   Pump pump(port, store, config);
   port.currentCounts = kLoadedCounts;
   port.voltageCounts = kTwelveVoltCounts;
+  port.switchHigh = true;
   port.statusLow = true;
   pump.update(0);
   pump.turnOn();
@@ -1161,6 +1203,7 @@ void testCommandAgeClosesOpenCycle()
   Rig rig(kLimitMs, kShortMs);
   rig.port.currentCounts = kLoadedCounts;
   rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.update(0);
   rig.pump.turnOn();
@@ -1173,7 +1216,10 @@ void testCommandAgeClosesOpenCycle()
   uint8_t cycle[16];
   uint8_t totals[16];
   readRecords(rig.pump, now, cycle, totals);
-  TEST_ASSERT_EQUAL_UINT8(module_protocol::kPumpFlagNpgdLow, now[1]);
+  const uint8_t flags = static_cast<uint8_t>(
+      module_protocol::kPumpFlagNpgdLow |
+      module_protocol::kPumpFlagSwitchHigh);
+  TEST_ASSERT_EQUAL_UINT8(flags, now[1]);
   TEST_ASSERT_EQUAL_UINT16(1, readBeU16(cycle + 14));
   TEST_ASSERT_EQUAL_UINT32(1, readBeU32(totals));
   TEST_ASSERT_EQUAL_UINT16(1, readBeU16(totals + 14));
@@ -1189,6 +1235,7 @@ void testRepeatedTurnOnLeavesOpenCycle()
 {
   Rig rig;
   rig.port.currentCounts = kLoadedCounts;
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.update(5000);
   rig.pump.turnOn();
@@ -1216,6 +1263,7 @@ void testTurnOffClosesCycle()
   Rig rig;
   rig.port.currentCounts = kLoadedCounts;
   rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.update(0);
   rig.pump.turnOn();
@@ -1229,7 +1277,10 @@ void testTurnOffClosesCycle()
   uint8_t totals[16];
   rig.pump.readNow(now);
   rig.pump.readTotals(totals);
-  TEST_ASSERT_EQUAL_UINT8(module_protocol::kPumpFlagNpgdLow, now[1]);
+  const uint8_t flags = static_cast<uint8_t>(
+      module_protocol::kPumpFlagNpgdLow |
+      module_protocol::kPumpFlagSwitchHigh);
+  TEST_ASSERT_EQUAL_UINT8(flags, now[1]);
   TEST_ASSERT_EQUAL_UINT32(1, readBeU32(totals));
 }
 
@@ -1243,6 +1294,7 @@ void testResetKeepsTotals()
   Rig rig;
   rig.port.currentCounts = kLoadedCounts;
   rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.update(0);
   rig.pump.turnOn();
@@ -1278,6 +1330,7 @@ void testLongCyclePersists()
   Pump pump(port, store, config);
   port.currentCounts = kLoadedCounts;
   port.voltageCounts = kTwelveVoltCounts;
+  port.switchHigh = true;
   port.statusLow = true;
   pump.update(0);
   pump.turnOn();
@@ -1315,6 +1368,7 @@ void testShortCycleDoesNotPersist()
   Pump pump(port, store, config);
   port.currentCounts = kLoadedCounts;
   port.voltageCounts = kTwelveVoltCounts;
+  port.switchHigh = true;
   port.statusLow = true;
   pump.update(1000);
   pump.turnOn();
@@ -1348,6 +1402,7 @@ void testLaterLongCyclePersistsEarlierTotals()
   const PumpConfig config = makeConfig(kLimitMs, kCommandLimitMs);
   Pump pump(port, store, config);
 
+  port.switchHigh = true;
   port.currentCounts = kLoadedCounts;
   port.voltageCounts = kTwelveVoltCounts;
   pump.update(1000);
@@ -1397,6 +1452,7 @@ void testTruncatedSaveDoesNotLoad()
   Pump pump(port, store, config);
   port.currentCounts = kLoadedCounts;
   port.voltageCounts = kTwelveVoltCounts;
+  port.switchHigh = true;
   port.statusLow = true;
   pump.update(0);
   pump.turnOn();
@@ -1431,6 +1487,7 @@ void testTruncatedSaveLeavesPreviousSlot()
   Pump pump(port, store, config);
   port.currentCounts = kLoadedCounts;
   port.voltageCounts = kTwelveVoltCounts;
+  port.switchHigh = true;
   port.statusLow = true;
   pump.update(0);
   pump.turnOn();
@@ -1499,6 +1556,7 @@ void testOvercurrentCollapseFaults()
   Rig rig;
   rig.port.currentCounts = kOverCounts;
   rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.update(0);
   rig.pump.turnOn();
@@ -1533,12 +1591,14 @@ void testOvercurrentClearsWhenRunContinues()
 
   rig.port.currentCounts = kLoadedCounts;
   rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.update(30);
   expectRunning(rig);
 
   rig.port.currentCounts = 0;
   rig.port.voltageCounts = 0;
+  rig.port.switchHigh = false;
   rig.port.statusLow = false;
   rig.pump.update(40);
   rig.pump.update(60);
@@ -1649,6 +1709,7 @@ void testPressureRestartCollapseAfterSettledFaults()
 
   rig.port.currentCounts = kLoadedCounts;
   rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.update(540);
   expectRunning(rig);
@@ -1700,6 +1761,7 @@ void testUndercurrentAtOneSecondFaults()
   Rig rig;
   rig.port.currentCounts = 0;
   rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.update(0);
   rig.pump.turnOn();
@@ -1726,6 +1788,7 @@ void testUndercurrentResetsWhenVoltageFalls()
   Rig rig;
   rig.port.currentCounts = 0;
   rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.update(0);
   rig.pump.turnOn();
@@ -1753,6 +1816,7 @@ void testConductingCurrentIsNotUndercurrent()
   Rig rig;
   rig.port.currentCounts = kConductingCounts;
   rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.update(0);
   rig.pump.turnOn();
@@ -1902,6 +1966,7 @@ void testStuckOnCurrentAfterTurnOff()
   Rig rig;
   rig.port.currentCounts = kConductingCounts;
   rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.update(0);
   rig.pump.turnOn();
@@ -1961,6 +2026,7 @@ void testResetClearsFaultReason()
   expectIdle(rig);
 
   rig.port.voltageCounts = 0;
+  rig.port.switchHigh = true;
   rig.port.statusLow = true;
   rig.pump.turnOn();
   expectRunning(rig);
@@ -1979,6 +2045,7 @@ void testLatchedFaultSurvivesANewPump()
   const PumpConfig config = makeConfig(kLimitMs, kCommandLimitMs);
   Pump pump(port, store, config);
   port.currentCounts = kLoadedCounts;
+  port.switchHigh = true;
   pump.update(0);
   pump.turnOn();
   pump.update(0);
@@ -2050,6 +2117,7 @@ void testStoredFaultKeepsTotals()
   Pump pump(port, store, config);
   port.currentCounts = kLoadedCounts;
   port.voltageCounts = kTwelveVoltCounts;
+  port.switchHigh = true;
   port.statusLow = true;
   pump.update(0);
   pump.turnOn();
@@ -2085,6 +2153,7 @@ void testFaultWriteDefersTheTotalsSlot()
   Pump pump(port, store, config);
   port.currentCounts = kLoadedCounts;
   port.voltageCounts = kTwelveVoltCounts;
+  port.switchHigh = true;
   port.statusLow = true;
   pump.update(0);
   pump.turnOn();
@@ -2118,6 +2187,7 @@ void testResetClearsStoredFaultOnTheNextUpdate()
   const PumpConfig config = makeConfig(kLimitMs, kCommandLimitMs);
   Pump pump(port, store, config);
   port.currentCounts = kLoadedCounts;
+  port.switchHigh = true;
   pump.update(0);
   pump.turnOn();
   pump.update(0);
@@ -2167,6 +2237,7 @@ void testFirstFaultReasonStaysInTheStore()
   const PumpConfig config = makeConfig(kLimitMs, kCommandLimitMs);
   Pump pump(port, store, config);
   port.currentCounts = kLoadedCounts;
+  port.switchHigh = true;
   pump.update(0);
   pump.turnOn();
   pump.update(0);
@@ -2179,6 +2250,222 @@ void testFirstFaultReasonStaysInTheStore()
   TEST_ASSERT_EQUAL_UINT8(module_protocol::kPumpFaultSlowStart,
                           store.read(kFaultAddress));
   expectFaulted(port, pump, module_protocol::kPumpFaultSlowStart);
+}
+
+/**
+ * turnOn with the switch open powers the sensor and holds enable.
+ * The phase is held, the state stays on, and the green lamp stays off.
+ *
+ * @return Nothing.
+ */
+void testTurnOnWithSwitchOpenStaysHeld()
+{
+  Rig rig;
+  rig.pump.update(0);
+  rig.pump.turnOn();
+
+  expectHeld(rig);
+  TEST_ASSERT_FALSE(rig.port.runningLamp);
+  uint8_t now[8];
+  rig.pump.readNow(now);
+  TEST_ASSERT_EQUAL_UINT8(module_protocol::kPumpFlagEnableHigh, now[1]);
+}
+
+/**
+ * The switch closing moves held to running while nPGD is still high.
+ * Power-good then lights the green lamp and leaves the phase running.
+ *
+ * @return Nothing.
+ */
+void testSwitchCloseThenPowerGood()
+{
+  Rig rig;
+  rig.pump.update(0);
+  rig.pump.turnOn();
+  expectHeld(rig);
+
+  rig.port.switchHigh = true;
+  rig.pump.update(10);
+
+  expectRunning(rig);
+  TEST_ASSERT_FALSE(rig.port.runningLamp);
+  uint8_t now[8];
+  rig.pump.readNow(now);
+  const uint8_t heldFlags = static_cast<uint8_t>(
+      module_protocol::kPumpFlagEnableHigh |
+      module_protocol::kPumpFlagSwitchHigh);
+  TEST_ASSERT_EQUAL_UINT8(heldFlags, now[1]);
+
+  rig.port.statusLow = true;
+  rig.pump.update(20);
+  expectRunning(rig);
+  TEST_ASSERT_TRUE(rig.port.runningLamp);
+  rig.pump.readNow(now);
+  const uint8_t runFlags = static_cast<uint8_t>(
+      module_protocol::kPumpFlagNpgdLow |
+      module_protocol::kPumpFlagEnableHigh |
+      module_protocol::kPumpFlagSwitchHigh);
+  TEST_ASSERT_EQUAL_UINT8(runFlags, now[1]);
+}
+
+/**
+ * About 303 mA while the switch conducts opens a cycle. Open seconds
+ * become 1, then return to 0 when the shunt closes.
+ *
+ * @return Nothing.
+ */
+void testRunningCurrentOpensCycle()
+{
+  constexpr uint16_t kConductingCounts = 47;
+  Rig rig;
+  rig.port.currentCounts = kConductingCounts;
+  rig.port.switchHigh = true;
+  rig.port.statusLow = true;
+  rig.pump.update(0);
+  rig.pump.turnOn();
+  rig.pump.update(0);
+
+  expectRunning(rig);
+  uint8_t now[8];
+  rig.pump.readNow(now);
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(now + 6));
+
+  rig.pump.update(1000);
+  rig.pump.readNow(now);
+  TEST_ASSERT_EQUAL_UINT16(1, readBeU16(now + 6));
+
+  rig.port.currentCounts = 0;
+  rig.pump.update(1000);
+  rig.pump.update(1020);
+  expectRunning(rig);
+  rig.pump.readNow(now);
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(now + 6));
+}
+
+/**
+ * 4000 mA with the switch open does not open a cycle. The latest
+ * voltage and current are still reported.
+ *
+ * @return Nothing.
+ */
+void testOpenSwitchCurrentDoesNotOpenCycle()
+{
+  Rig rig;
+  rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.port.currentCounts = kLoadedCounts;
+  rig.pump.update(0);
+  rig.pump.turnOn();
+  rig.pump.update(0);
+
+  expectHeld(rig);
+  uint8_t now[8];
+  uint8_t cycle[16];
+  uint8_t totals[16];
+  readRecords(rig.pump, now, cycle, totals);
+  TEST_ASSERT_EQUAL_UINT16(12000, readBeU16(now + 2));
+  TEST_ASSERT_EQUAL_UINT16(4000, readBeU16(now + 4));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(now + 6));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(cycle + 0));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(cycle + 4));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(totals + 8));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(totals + 10));
+}
+
+/**
+ * The switch opening during an open cycle returns to held. Enable
+ * and the sensor supply stay on. The cycle waits for the shunt close.
+ *
+ * @return Nothing.
+ */
+void testSwitchOpenLeavesCycleUntilShuntClose()
+{
+  Rig rig;
+  rig.port.currentCounts = kLoadedCounts;
+  rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.port.switchHigh = true;
+  rig.port.statusLow = true;
+  rig.pump.update(0);
+  rig.pump.turnOn();
+  rig.pump.update(0);
+  rig.pump.update(1000);
+
+  rig.port.switchHigh = false;
+  rig.pump.update(1000);
+
+  expectHeld(rig);
+  TEST_ASSERT_TRUE(rig.port.runningLamp);
+  uint8_t now[8];
+  rig.pump.readNow(now);
+  TEST_ASSERT_EQUAL_UINT16(1, readBeU16(now + 6));
+  const uint8_t flags = static_cast<uint8_t>(
+      module_protocol::kPumpFlagNpgdLow |
+      module_protocol::kPumpFlagEnableHigh);
+  TEST_ASSERT_EQUAL_UINT8(flags, now[1]);
+
+  rig.port.currentCounts = 0;
+  rig.pump.update(1000);
+  rig.pump.update(1020);
+  expectHeld(rig);
+  TEST_ASSERT_TRUE(rig.port.sensorSupply);
+  rig.pump.readNow(now);
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(now + 6));
+}
+
+/**
+ * The switch flag follows the pin after the supply drops. The enable
+ * flag follows the driven enable output.
+ *
+ * @return Nothing.
+ */
+void testSwitchFlagFollowsPinAfterSupplyDrops()
+{
+  Rig rig;
+  rig.port.switchHigh = true;
+  rig.pump.update(0);
+  rig.pump.turnOn();
+
+  expectRunning(rig);
+  uint8_t now[8];
+  rig.pump.readNow(now);
+  const uint8_t live = static_cast<uint8_t>(
+      module_protocol::kPumpFlagEnableHigh |
+      module_protocol::kPumpFlagSwitchHigh);
+  TEST_ASSERT_EQUAL_UINT8(live, now[1]);
+
+  rig.pump.turnOff();
+  expectIdle(rig);
+  rig.pump.readNow(now);
+  TEST_ASSERT_EQUAL_UINT8(module_protocol::kPumpFlagSwitchHigh, now[1]);
+
+  rig.port.switchHigh = false;
+  rig.pump.update(10);
+  rig.pump.readNow(now);
+  TEST_ASSERT_EQUAL_UINT8(0, now[1]);
+}
+
+/**
+ * An open switch with the terminal at 10 V and current under 300 mA
+ * for 1 s still latches undercurrent and drops the supply and enable.
+ *
+ * @return Nothing.
+ */
+void testOpenSwitchAtTenVoltsLatchesUndercurrent()
+{
+  Rig rig;
+  rig.port.voltageCounts = kTenVoltCounts;
+  rig.port.currentCounts = 0;
+  rig.pump.update(0);
+  rig.pump.turnOn();
+  rig.pump.update(0);
+
+  rig.pump.update(999);
+  expectHeld(rig);
+  rig.pump.update(1000);
+
+  expectFault(rig);
+  uint8_t fault[2];
+  rig.pump.readFault(fault);
+  TEST_ASSERT_EQUAL_UINT8(module_protocol::kPumpFaultUndercurrent, fault[0]);
 }
 
 /**
@@ -2195,10 +2482,17 @@ void runPumpTests()
   RUN_TEST(testStatusHighThroughLimitFaults);
   RUN_TEST(testLimitBoundary);
   RUN_TEST(testUnarmedLimitSampleDoesNotFault);
-  RUN_TEST(testStatusLowAtTurnOnIsRunning);
+  RUN_TEST(testSwitchHighAtTurnOnIsRunning);
   RUN_TEST(testStatusBlipWhileRunningStaysOn);
   RUN_TEST(testStatusHighWhileRunningFaults);
-  RUN_TEST(testRunningWithNoCurrentGoesHeldWhenNpgdRises);
+  RUN_TEST(testSwitchOpenWithNoCurrentGoesHeld);
+  RUN_TEST(testTurnOnWithSwitchOpenStaysHeld);
+  RUN_TEST(testSwitchCloseThenPowerGood);
+  RUN_TEST(testRunningCurrentOpensCycle);
+  RUN_TEST(testOpenSwitchCurrentDoesNotOpenCycle);
+  RUN_TEST(testSwitchOpenLeavesCycleUntilShuntClose);
+  RUN_TEST(testSwitchFlagFollowsPinAfterSupplyDrops);
+  RUN_TEST(testOpenSwitchAtTenVoltsLatchesUndercurrent);
   RUN_TEST(testCommandsWhileFaultedAreIgnored);
   RUN_TEST(testTurnOffFromHeldAndRunning);
   RUN_TEST(testResetFromFaultOnAndOff);

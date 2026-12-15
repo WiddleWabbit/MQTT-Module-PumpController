@@ -40,7 +40,7 @@ Adding a module means a class the root constructs and calls. It does not mean an
 
 A hardware port is a seam when it has two adapters: the AVR driver and a desktop fake. Sibling modules that share a live object use a private accessor. The composition root does not call it.
 
-Pins stay in `main.cpp`. The motherboard bus is schematic I2C1, this chip's TWI1: PE0 is SDA and PE1 is SCL. MiniCore names those `SDA1` and `SCL1`. `Wire1` takes no pin arguments. This slave stays on TWI1. PC4 and PC5 stay unused. `setup()` drives SNS so the host sees the board seated, drives the sensor supply low, leaves the pressure pin an input, and leaves MOD as an input. The link module owns the unconfigured-address gate. main passes the MOD level in. PB3, PB4, PB5, and PC6 are the ISP pins. The sketch does not drive them.
+Pins stay in `main.cpp`. The motherboard bus is schematic I2C1, this chip's TWI1: PE0 is SDA and PE1 is SCL. MiniCore names those `SDA1` and `SCL1`. `Wire1` takes no pin arguments. This slave stays on TWI1. PC4 and PC5 stay unused. `setup()` drives SNS so the host sees the board seated and leaves MOD as an input. `AvrPumpPort::begin()` drives the sensor supply low and leaves the pressure pin an input. The pump powers that supply while a command is live and reads the pin. High means the switch conducts. The link module owns the unconfigured-address gate. main passes the MOD level in. PB3, PB4, PB5, and PC6 are the ISP pins. The sketch does not drive them.
 
 # Desktop tests
 Tests run on the desktop with Unity. No hardware. The AVR driver is not part of that build.

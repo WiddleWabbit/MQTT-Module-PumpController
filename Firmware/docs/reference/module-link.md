@@ -69,9 +69,9 @@ On the AVR the handler runs from the TWI interrupt. On the desktop,
 | `SET_ADDRESS` | disabled, already assigned, or address outside `0x10`–`0x6F` | no reply, no commit |
 | `GET_PUMP_STATE` | empty payload | `Ok` and one state byte. See the [pump reference](pump.md). This read does not refresh the on-command age |
 | `GET_PUMP_STATE` | any payload | `BadLength`. The pump is unchanged |
-| `SET_PUMP` | one byte, `0` or `1` | `Ok` and the state byte. Off turns the switch off. On turns it on. A further on while held or running leaves enable high and refreshes the on-command age. A fault stays faulted |
+| `SET_PUMP` | one byte, `0` or `1` | `Ok` and the state byte. Off drops the sensor supply and enable. On powers the supply and holds enable. A further on while held or running leaves enable high and refreshes the on-command age. A fault stays faulted |
 | `SET_PUMP` | empty, two bytes, or a byte other than `0` or `1` | `BadLength`. The pump is unchanged |
-| `RESET_PUMP` | empty payload | clears a fault and turns the switch off. `Ok` and the state byte |
+| `RESET_PUMP` | empty payload | clears a fault, drops the sensor supply, and drops enable. `Ok` and the state byte |
 | `RESET_PUMP` | any payload | `BadLength`. The pump is unchanged |
 | `GET_PUMP_NOW` | empty payload | `Ok` and 8 bytes. See the layout below. Does not refresh the on-command age |
 | `GET_PUMP_NOW` | any payload | `BadLength`. The pump is unchanged |
@@ -97,10 +97,12 @@ firmware `0x0001`, frame `07 00 03 00 01 00 01 D9`.
 | Offset | Field |
 | --- | --- |
 | 0 | Phase. `0` off, `1` held, `2` running, `3` fault |
-| 1 | Flags. Bit 0 `nPGD` low (`0x01`). Bit 1 enable high (`0x02`). Bit 2 a completed cycle since the last entry to off (`0x04`) |
+| 1 | Flags. Bit 0 `nPGD` low (`0x01`). Bit 1 enable high (`0x02`). Bit 2 a completed cycle since the last entry to off (`0x04`). Bit 3 the pressure switch pin high (`0x08`) |
 | 2-3 | Millivolts now |
 | 4-5 | Milliamps now |
 | 6-7 | Open-cycle run seconds, or 0 |
+
+The enable flag follows the driven enable output. The switch flag follows the pin, including after the supply has dropped while the pin is still high.
 
 `GET_PUMP_CYCLE` is 16 bytes. Each field is a big-endian `u16`, in
 order: peak millivolts, minimum millivolts after power-good (0 until
@@ -115,13 +117,11 @@ run seconds (`u16`).
 
 A 16-byte payload uses length field 18. The CRC is the last byte of
 the 19-byte reply, so that reply has no `0xFF` pad. A held sample at
-720 voltage counts and 620 current counts, `nPGD` still high, is now
-`0A 00 01 02 2E E0 0F A0 00 00 10` and cycle
-`12 00 2E E0 00 00 0F A0 00 00 00 00 00 00 00 00 00 00 D0`. The
-totals of that same sample are eight zero bytes, then `2E E0 0F A0`,
-then four zero bytes: the lifetime peaks have moved and the completed
-count is still zero. Field meanings are on the
-[pump reference](pump.md).
+720 voltage counts and 620 current counts, the switch open and
+`nPGD` still high, is now `0A 00 01 02 2E E0 0F A0 00 00 10`. The
+cycle stays closed, so the cycle reply and the totals reply are both
+`12 00` followed by sixteen `00` bytes and CRC `FA`. Field meanings
+are on the [pump reference](pump.md).
 
 `SET_ADDRESS` commits from the stop callback, before the motherboard
 releases MOD. A later `SET_ADDRESS` is ignored. `0x00` is not an
@@ -167,17 +167,17 @@ values it was given.
 | `testEnumerationSequence` | PING, assign `0x10`, MOD high, PING, identity |
 | `testGetPumpStateWhenOff` | `GET_PUMP_STATE` is `Ok` and off. Enable stays low |
 | `testGetPumpStateRejectsPayload` | A payload is `BadLength`. The pump stays off |
-| `testSetPumpOnAndOff` | `SET` on reports on with enable high. `SET` off reports off |
+| `testSetPumpOnAndOff` | `SET` on powers the supply and holds enable. `SET` off drops both |
 | `testSetPumpRejectsBadPayload` | Fault, empty, and two-byte `SET` payloads are `BadLength` |
 | `testSetPumpWhileFaultedStaysFault` | `SET` on or off while faulted returns fault and leaves enable low |
 | `testResetClearsFault` | `RESET` returns off. A later `SET` on runs |
 | `testResetRejectsPayload` | A payload is `BadLength` and the fault stays |
 | `testStartTimeoutReportsFault` | `GET` during the loaded window is on, green off. After the limit it is fault, yellow on |
 | `testRunningReportsOnAndGreen` | `SET` on with `nPGD` low reports on and lights green |
-| `testRepeatedSetOnRefreshesCommandAge` | A second `SET` on does not call `setEnable`. The pump stays on until the command age after that second command |
-| `testPollAndResetDoNotRefreshCommandAge` | `PING` and `GET_PUMP_STATE` leave the command age on the last `SET` on. `RESET` from on returns off |
+| `testRepeatedSetOnRefreshesCommandAge` | A second `SET` on does not call `setEnable`. The pump stays on until the command age after that second command. Green stays on while `nPGD` stays low |
+| `testPollAndResetDoNotRefreshCommandAge` | `PING` and `GET_PUMP_STATE` leave the command age on the last `SET` on. `RESET` from on returns off and leaves green on while `nPGD` stays low |
 | `testGetPumpRecordsWhenIdle` | The three record reads before a sample are zeros. Now is 8 bytes. Cycle and totals are 16 |
-| `testGetPumpNowReportsHeldSample` | A held 12000 mV / 4000 mA sample. Lifetime peaks are in totals. Completed counts stay zero |
+| `testGetPumpNowReportsHeldSample` | A held 12000 mV / 4000 mA sample with the switch open. The cycle and the lifetime peaks stay zero |
 | `testGetPumpRecordsRejectPayload` | A payload on any record read is `BadLength`. The pump stays off |
 | `testGetPumpRecordsDoNotRefreshCommandAge` | The three reads, including a rejected one, leave the command age on the last `SET` on |
 | `testGetFaultWhenIdle` | `GET_FAULT` before a fault is reason 0 and index 0 |

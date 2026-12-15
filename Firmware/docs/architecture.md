@@ -28,7 +28,7 @@ drive them.
 ```text
 main.cpp
   AvrTwi1Slave    TWI1 adapter for IModuleSlavePort
-  AvrPumpPort     enable, nPGD, lamps, and the sense pair
+  AvrPumpPort     supply, enable, the switch, nPGD, lamps, and the sense pair
   AvrPumpStore    EEPROM totals
   Pump            switch, fault latch, lamps, and the run record
   ModuleLink      MOD gate, frames, and replies
@@ -47,10 +47,9 @@ live in `test/test_desktop/fakes/`.
 ## One update
 
 `setup()` calls `AvrPumpPort::begin()`, which drives enable and both
-lamps low, leaves `nPGD` as an input, and starts the first sense
-pair. It then holds the sensor supply off, leaves the pressure pin
-an input, drives `SNS_PIN` low, and holds `MOD_PIN` as an input
-with pull-up.
+lamps low, holds the sensor supply off, leaves the pressure pin and
+`nPGD` as inputs, and starts the first sense pair. It then drives
+`SNS_PIN` low and holds `MOD_PIN` as an input with pull-up.
 
 ```mermaid
 flowchart TD
@@ -72,8 +71,10 @@ when MOD rises.
 ## What is stored, and who reads it
 
 Each pass reads `MOD_PIN` and passes that level to the link. The pump
-reads `nPGD` and, when a pair is ready, the sense pins on its own
-port. The motherboard reads the sense line, which `SNS_PIN` holds low.
+reads the pressure switch and `nPGD` and, when a pair is ready, the
+sense pins on its own port. The motherboard reads the sense line,
+which `SNS_PIN` holds low. The supply, enable, and the switch sample
+are rebuilt each pass. They are not kept across reset.
 
 The pump stores its phase, the run record, and the on-command time.
 Totals that have been saved also live in EEPROM, and so does the

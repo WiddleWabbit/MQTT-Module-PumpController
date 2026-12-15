@@ -107,8 +107,8 @@ constexpr uint8_t kSolenoidStateDisconnected = 2;
 // SET_PUMP accepts only off or on. RESET_PUMP is a separate command.
 // GET_PUMP_NOW, GET_PUMP_CYCLE, and GET_PUMP_TOTALS are empty
 // requests. Payloads are big-endian. Phase bytes are the kPumpPhase
-// values. NOW flags are kPumpFlagNpgdLow, kPumpFlagEnableHigh, and
-// kPumpFlagCycled.
+// values. NOW flags are kPumpFlagNpgdLow, kPumpFlagEnableHigh,
+// kPumpFlagCycled, and kPumpFlagSwitchHigh.
 constexpr uint8_t kCmdGetPumpState = 0x60;
 constexpr uint8_t kCmdSetPump = 0x61;
 constexpr uint8_t kCmdResetPump = 0x62;
@@ -130,6 +130,7 @@ constexpr uint8_t kPumpPhaseFault = 3;
 constexpr uint8_t kPumpFlagNpgdLow = 0x01;
 constexpr uint8_t kPumpFlagEnableHigh = 0x02;
 constexpr uint8_t kPumpFlagCycled = 0x04;
+constexpr uint8_t kPumpFlagSwitchHigh = 0x08;
 constexpr uint8_t kPumpFaultSlowStart = 1;
 constexpr uint8_t kPumpFaultOvercurrent = 2;
 constexpr uint8_t kPumpFaultUndercurrent = 3;

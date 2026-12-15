@@ -5,10 +5,13 @@
 #include "IPumpPort.h"
 
 /**
- * MCU side of the pressure AND gate, nPGD, the two lamps, and the
- * pump sense pair on the ATmega328PB. nPGD is open-drain and the
- * board pulls it up, so the status pin is an input with no internal
- * pull-up. High on a lamp pin lights that lamp.
+ * MCU side of the pressure AND gate, the pressure-switch feed and
+ * sense pin, nPGD, the two lamps, and the pump sense pair on the
+ * ATmega328PB. nPGD is open-drain and the board pulls it up, so the
+ * status pin is an input with no internal pull-up. The pressure
+ * pin is an input with no internal pull-up. The board pulls it
+ * down, and a conducting switch reads high. High on a lamp pin
+ * lights that lamp.
  *
  * The sense pair is the ADC, 10-bit, AVCC reference. AREF is only a
  * capacitor to ground. Voltage is converted first, then current.
@@ -28,13 +31,17 @@ public:
    * @param warningLampPin Yellow lamp. P_WARN_PIN in main.cpp.
    * @param voltagePin Pump-terminal divider. PV_SNS_PIN in main.cpp.
    * @param currentPin INA186 OUT. PI_SNS_PIN in main.cpp.
+   * @param sensorSupplyPin Pressure-switch feed. SENSOR_VCC_PIN in main.cpp.
+   * @param pressurePin Pressure switch. PRESSURE_SENSOR_PIN in main.cpp.
    */
   AvrPumpPort(uint8_t enablePin, uint8_t statusPin, uint8_t runningLampPin,
-              uint8_t warningLampPin, uint8_t voltagePin, uint8_t currentPin);
+              uint8_t warningLampPin, uint8_t voltagePin, uint8_t currentPin,
+              uint8_t sensorSupplyPin, uint8_t pressurePin);
 
   /**
-   * Drives enable and both lamps low, then makes those pins outputs.
-   * The status pin is an input. Starts the first sense pair.
+   * Drives enable, the sensor supply, and both lamps low, then makes
+   * those pins outputs. The status pin and the pressure pin are
+   * inputs. Starts the first sense pair.
    *
    * @return Nothing.
    */
@@ -47,6 +54,21 @@ public:
    * @return Nothing.
    */
   void setEnable(bool on) override;
+
+  /**
+   * Drives the pressure-switch feed.
+   *
+   * @param on True to power the switch.
+   * @return Nothing.
+   */
+  void setSensorSupply(bool on) override;
+
+  /**
+   * Reads the pressure switch.
+   *
+   * @return True when the sense pin reads high.
+   */
+  bool switchIsHigh() override;
 
   /**
    * Reads nPGD.
@@ -114,6 +136,8 @@ private:
   uint8_t _warningLampPin;
   uint8_t _voltagePin;
   uint8_t _currentPin;
+  uint8_t _sensorSupplyPin;
+  uint8_t _pressurePin;
   uint8_t _voltageMux;
   uint8_t _currentMux;
   volatile uint16_t _voltageCounts;

@@ -11,7 +11,7 @@
  * globals run before the chip is ready. The first update loads
  * the store.
  *
- * @param port Enable, nPGD, the lamps, and the sense pair.
+ * @param port Enable, the switch, nPGD, the lamps, and the sense pair.
  * @param store Totals and the fault reason, kept across reset.
  * @param config Limits and the sense scale. Copied.
  */
@@ -25,6 +25,15 @@ Pump::Pump(IPumpPort& port, IPumpStore& store, const PumpConfig& config)
     _phase(Phase::Off),
     _windowArmed(false),
     _npgdLow(false),
+    _switchHigh(false),
+    _enableHigh(false),
+    _enableDriven(false),
+    _supplyOn(false),
+    _supplyDriven(false),
+    _greenOn(false),
+    _greenDriven(false),
+    _yellowOn(false),
+    _yellowDriven(false),
     _faultReason(module_protocol::kFaultNone),
     _outputWasSettled(false),
     _overcurrentSeen(false),
@@ -80,12 +89,12 @@ Pump::Pump(IPumpPort& port, IPumpStore& store, const PumpConfig& config)
 // ========== Public API ==========
 
 /**
- * Loads the store on the first call. Samples the sense pair when
- * a new one is ready, then the fault watches, then nPGD, then the
- * on-command age. Writes at most one changed store byte, either
- * the fault reason or one totals byte. The caller must not run
- * this concurrently with turnOn, turnOff, reset, or the record
- * reads.
+ * Loads the store on the first call. Samples the switch, nPGD, and
+ * the sense pair when a new one is ready, then the fault watches,
+ * then the phase from the switch, then the on-command age. Writes
+ * at most one changed store byte, either the fault reason or one
+ * totals byte. The caller must not run this concurrently with
+ * turnOn, turnOff, reset, or the record reads.
  *
  * @param nowMs Milliseconds from the same clock as the last call.
  *        Unsigned wrap is valid.
@@ -106,6 +115,7 @@ void Pump::update(uint32_t nowMs)
   _watchSwitch();
   _applyCommandAge();
   _watchStuckOn();
+  _applyOutputs();
   _serviceStore();
 }
 
@@ -156,13 +166,17 @@ void Pump::readNow(uint8_t* dest) const
   {
     flags = static_cast<uint8_t>(flags | module_protocol::kPumpFlagNpgdLow);
   }
-  if (phase == Phase::Held || phase == Phase::Running)
+  if (_enableHigh)
   {
     flags = static_cast<uint8_t>(flags | module_protocol::kPumpFlagEnableHigh);
   }
   if (_cycledSinceOn)
   {
     flags = static_cast<uint8_t>(flags | module_protocol::kPumpFlagCycled);
+  }
+  if (_switchHigh)
+  {
+    flags = static_cast<uint8_t>(flags | module_protocol::kPumpFlagSwitchHigh);
   }
 
   dest[0] = phaseByte;
@@ -222,19 +236,25 @@ void Pump::readFault(uint8_t* dest) const
 }
 
 /**
- * Turns the switch on from off. While held or running, records
- * the command time and leaves enable and the current window alone.
- * Ignored while faulted.
+ * Powers the sensor and drives enable on from off. The phase is
+ * running when the switch already conducts, and held when it does
+ * not. While held or running, records the command time and leaves
+ * enable and the current window alone. Ignored while faulted.
  *
  * @return Nothing.
  */
 void Pump::turnOn()
 {
-  _npgdLow = _port.statusIsLow();
   const Phase phase = _phase;
+  if (phase == Phase::Fault)
+  {
+    return;
+  }
   if (phase == Phase::Held || phase == Phase::Running)
   {
     _noteOn();
+    _samplePins();
+    _applyOutputs();
     return;
   }
   if (phase != Phase::Off)
@@ -243,7 +263,9 @@ void Pump::turnOn()
   }
   _cycledSinceOn = false;
   _noteOn();
-  if (_npgdLow)
+  _driveSupply(true);
+  _samplePins();
+  if (_switchHigh)
   {
     _enterRunning();
     return;
@@ -252,8 +274,9 @@ void Pump::turnOn()
 }
 
 /**
- * Turns the switch off from held or running and closes an open
- * cycle. Ignored while faulted, so only reset() clears a fault.
+ * Turns the pump off from held or running, drops the sensor
+ * supply and enable, and closes an open cycle. Ignored while
+ * faulted, so only reset() clears a fault.
  *
  * @return Nothing.
  */
@@ -264,19 +287,21 @@ void Pump::turnOff()
   {
     return;
   }
+  _samplePins();
   _enterOff();
 }
 
 /**
- * Clears a fault and turns the switch off. Enable low is the
- * LM5060 reset. The RAM fault clears now. The stored reason
- * clears on the next update(). Totals are kept. A later turnOn()
- * is accepted.
+ * Clears a fault and turns the pump off. Enable low is the
+ * LM5060 reset. The sensor supply drops too. The RAM fault clears
+ * now. The stored reason clears on the next update(). Totals are
+ * kept. A later turnOn() is accepted.
  *
  * @return Nothing.
  */
 void Pump::reset()
 {
+  _samplePins();
   _enterOff();
   _faultClearPending = true;
 }
@@ -285,13 +310,42 @@ void Pump::reset()
 // ========== Samples ==========
 
 /**
- * Reads nPGD and, when a new pair is ready, the sense scale.
+ * Reads the switch and nPGD into the live flags.
+ *
+ * @return Nothing.
+ */
+void Pump::_samplePins()
+{
+  _npgdLow = _port.statusIsLow();
+  _switchHigh = _port.switchIsHigh();
+}
+
+/**
+ * Drives the sensor supply when the level has changed.
+ *
+ * @param on True to power the switch.
+ * @return Nothing.
+ */
+void Pump::_driveSupply(bool on)
+{
+  if (_supplyDriven && _supplyOn == on)
+  {
+    return;
+  }
+  _port.setSensorSupply(on);
+  _supplyOn = on;
+  _supplyDriven = true;
+}
+
+/**
+ * Reads the switch and nPGD and, when a new pair is ready, the
+ * sense scale.
  *
  * @return Nothing.
  */
 void Pump::_takeSense()
 {
-  _npgdLow = _port.statusIsLow();
+  _samplePins();
   const PumpSense sense = _port.readSense();
   _senseFresh = sense.fresh;
   if (!sense.fresh)
@@ -331,9 +385,8 @@ void Pump::_noteSample()
     _fallen = elapsed >= _config.offDebounceMs;
   }
 
-  const Phase phase = _phase;
-  const bool commanded = phase == Phase::Held || phase == Phase::Running;
-  if (!_cycleOpen && commanded && _currentMa >= _config.onMilliamps)
+  const bool running = _enableHigh && _switchHigh;
+  if (!_cycleOpen && running && _currentMa >= _config.onMilliamps)
   {
     _openCycle();
   }
@@ -500,48 +553,59 @@ void Pump::_clearFaultWatch()
 }
 
 /**
- * Moves between held, running, and fault from nPGD and current.
+ * Latches slow start from nPGD, then moves between held and
+ * running from the switch.
  *
  * @return Nothing.
  */
 void Pump::_watchSwitch()
 {
-  if (_phase == Phase::Fault)
+  if (_phase == Phase::Fault || _phase == Phase::Off)
   {
     return;
   }
   if (_npgdLow)
   {
     _windowArmed = false;
-    if (_phase == Phase::Held)
-    {
-      _enterRunning();
-    }
     if (_senseFresh)
     {
       _notePowerGood();
     }
-    return;
   }
-
-  if (_cycleOpen && !_fallen)
+  else if (_cycleOpen && !_fallen)
   {
     if (!_windowArmed)
     {
       _windowArmed = true;
       _windowStartedAt = _nowMs;
-      return;
     }
-    const uint32_t elapsed =
-        static_cast<uint32_t>(_nowMs - _windowStartedAt);
-    if (elapsed >= _config.statusLimitMs)
+    else
     {
-      _enterFault(module_protocol::kPumpFaultSlowStart);
+      const uint32_t elapsed =
+          static_cast<uint32_t>(_nowMs - _windowStartedAt);
+      if (elapsed >= _config.statusLimitMs)
+      {
+        _enterFault(module_protocol::kPumpFaultSlowStart);
+      }
+    }
+  }
+  else
+  {
+    _windowArmed = false;
+  }
+
+  if (_phase == Phase::Fault)
+  {
+    return;
+  }
+  if (_switchHigh)
+  {
+    if (_phase == Phase::Held)
+    {
+      _enterRunning();
     }
     return;
   }
-
-  _windowArmed = false;
   if (_phase == Phase::Running)
   {
     _enterHeld();
@@ -655,7 +719,8 @@ void Pump::_applyCommandAge()
 }
 
 /**
- * Moves to off, enable low, both lamps off. Closes an open cycle.
+ * Moves to off. Drops the sensor supply and enable. Closes an
+ * open cycle. The green lamp follows nPGD.
  *
  * @return Nothing.
  */
@@ -673,8 +738,8 @@ void Pump::_enterOff()
 }
 
 /**
- * Moves to held. Enable high, both lamps off. Clears the
- * overcurrent episode. A pressure stop lands here while the
+ * Moves to held. Supply and enable stay on. Clears the
+ * overcurrent episode. The switch opening lands here while the
  * command stays on, and the next soft-start must not be judged
  * against the terminal voltage from the run that dropped out.
  *
@@ -690,14 +755,14 @@ void Pump::_enterHeld()
 }
 
 /**
- * Moves to running. Enable high, green lamp on, yellow lamp off.
+ * Moves to running. Supply and enable stay on. The green lamp
+ * follows nPGD.
  *
  * @return Nothing.
  */
 void Pump::_enterRunning()
 {
   _phase = Phase::Running;
-  _windowArmed = false;
   _applyOutputs();
 }
 
@@ -735,7 +800,9 @@ void Pump::_enterFault(uint8_t reason)
 }
 
 /**
- * Drives enable and both lamps from the phase.
+ * Drives the supply and enable from the phase. The green lamp
+ * follows nPGD. The yellow lamp follows fault. A level that is
+ * already driven is left alone.
  *
  * @return Nothing.
  */
@@ -743,9 +810,27 @@ void Pump::_applyOutputs()
 {
   const Phase phase = _phase;
   const bool enable = phase == Phase::Held || phase == Phase::Running;
-  _port.setEnable(enable);
-  _port.setRunningLamp(phase == Phase::Running);
-  _port.setWarningLamp(phase == Phase::Fault);
+  const bool green = _npgdLow;
+  const bool yellow = phase == Phase::Fault;
+  if (!_enableDriven || _enableHigh != enable)
+  {
+    _port.setEnable(enable);
+    _enableHigh = enable;
+    _enableDriven = true;
+  }
+  _driveSupply(enable);
+  if (!_greenDriven || _greenOn != green)
+  {
+    _port.setRunningLamp(green);
+    _greenOn = green;
+    _greenDriven = true;
+  }
+  if (!_yellowDriven || _yellowOn != yellow)
+  {
+    _port.setWarningLamp(yellow);
+    _yellowOn = yellow;
+    _yellowDriven = true;
+  }
 }
 
 /**

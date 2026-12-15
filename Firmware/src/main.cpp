@@ -23,10 +23,10 @@ const uint8_t SCL_PIN = 24;
 const uint8_t MOD_PIN = 3;
 const uint8_t SNS_PIN = 4;
 
-// Sensor_VCC. An output held low so the pressure sensor stays off.
+// Sensor_VCC. The pump powers this while a command is live.
 const uint8_t SENSOR_VCC_PIN = 2;
 
-// Pressure_Sensor. An input. This image does not read it.
+// Pressure_Sensor. High means the switch is conducting.
 const uint8_t PRESSURE_SENSOR_PIN = 16;
 
 // INA186 OUT and the pump-terminal divider. ADC0 and ADC1, AVCC
@@ -107,7 +107,8 @@ const uint16_t PUMP_MILLIAMPS_DEN = 1023;
 
 AvrTwi1Slave moduleSlave;
 AvrPumpPort pumpPort(PMP_EN_PIN, PMP_STATUS_PIN, P_ON_PIN, P_WARN_PIN,
-                     PV_SNS_PIN, PI_SNS_PIN);
+                     PV_SNS_PIN, PI_SNS_PIN, SENSOR_VCC_PIN,
+                     PRESSURE_SENSOR_PIN);
 AvrPumpStore pumpStore;
 const PumpConfig pumpConfig = {
   PUMP_STATUS_LIMIT_MS,
@@ -134,10 +135,10 @@ ModuleLink moduleLink(moduleSlave, pump, MODULE_TYPE, FIRMWARE_VERSION);
 // ========== Application ==========
 
 /**
- * Drives the pump idle, starts the sense pair, holds the sensor
- * supply off, then SNS low so the motherboard sees this module
- * seated, and holds MOD as an input with pull-up. The pressure pin
- * is an input. Enable and both lamps are low. The slave stays off
+ * Drives the pump idle and starts the sense pair. Enable, the
+ * sensor supply, and both lamps are low. The pressure pin is an
+ * input. Then SNS goes low so the motherboard sees this module
+ * seated, and MOD is an input with pull-up. The slave stays off
  * until MOD is low.
  *
  * @return Nothing.
@@ -145,10 +146,6 @@ ModuleLink moduleLink(moduleSlave, pump, MODULE_TYPE, FIRMWARE_VERSION);
 void setup()
 {
   pumpPort.begin();
-
-  digitalWrite(SENSOR_VCC_PIN, LOW);
-  pinMode(SENSOR_VCC_PIN, OUTPUT);
-  pinMode(PRESSURE_SENSOR_PIN, INPUT);
 
   pinMode(SNS_PIN, OUTPUT);
   digitalWrite(SNS_PIN, LOW);

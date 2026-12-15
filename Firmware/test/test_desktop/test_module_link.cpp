@@ -174,6 +174,7 @@ void fillIdentity(uint16_t typeId, uint16_t firmwareVersion, uint8_t* out)
 void loadAndFault(Board& board)
 {
   board.pumpPort.currentCounts = 620;
+  board.pumpPort.switchHigh = true;
   board.pump.update(0);
   const uint8_t on = module_protocol::kPumpStateOn;
   writeCommand(board.port, module_protocol::kCmdSetPump, &on, 1);
@@ -530,8 +531,8 @@ void testGetPumpStateRejectsPayload()
 }
 
 /**
- * SET on reports on with enable high and both lamps off. SET off
- * reports off and drops enable.
+ * SET on reports on, powers the sensor, and holds enable. Both lamps
+ * stay off. SET off reports off and drops the supply and enable.
  *
  * @return Nothing.
  */
@@ -545,6 +546,7 @@ void testSetPumpOnAndOff()
   writeCommand(board.port, module_protocol::kCmdSetPump, &on, 1);
 
   expectReply(board.port, module_protocol::kStatusOk, &on, 1);
+  TEST_ASSERT_TRUE(board.pumpPort.sensorSupply);
   TEST_ASSERT_TRUE(board.pumpPort.enable);
   TEST_ASSERT_FALSE(board.pumpPort.runningLamp);
   TEST_ASSERT_FALSE(board.pumpPort.warningLamp);
@@ -552,6 +554,7 @@ void testSetPumpOnAndOff()
   writeCommand(board.port, module_protocol::kCmdSetPump, &off, 1);
 
   expectReply(board.port, module_protocol::kStatusOk, &off, 1);
+  TEST_ASSERT_FALSE(board.pumpPort.sensorSupply);
   TEST_ASSERT_FALSE(board.pumpPort.enable);
   TEST_ASSERT_FALSE(board.pumpPort.runningLamp);
   TEST_ASSERT_FALSE(board.pumpPort.warningLamp);
@@ -661,6 +664,7 @@ void testStartTimeoutReportsFault()
 {
   Board board;
   board.pumpPort.currentCounts = 620;
+  board.pumpPort.switchHigh = true;
   board.pump.update(0);
   const uint8_t on = module_protocol::kPumpStateOn;
   const uint8_t fault = module_protocol::kPumpStateFault;
@@ -690,6 +694,7 @@ void testRunningReportsOnAndGreen()
 {
   Board board;
   board.pump.update(0);
+  board.pumpPort.switchHigh = true;
   board.pumpPort.statusLow = true;
   const uint8_t on = module_protocol::kPumpStateOn;
 
@@ -737,7 +742,7 @@ void testRepeatedSetOnRefreshesCommandAge()
   board.pump.update(600 + kShortMs);
   TEST_ASSERT_EQUAL_UINT8(off, board.pump.state());
   TEST_ASSERT_FALSE(board.pumpPort.enable);
-  TEST_ASSERT_FALSE(board.pumpPort.runningLamp);
+  TEST_ASSERT_TRUE(board.pumpPort.runningLamp);
 }
 
 /**
@@ -777,7 +782,7 @@ void testPollAndResetDoNotRefreshCommandAge()
   writeCommand(board.port, module_protocol::kCmdResetPump, nullptr, 0);
   expectReply(board.port, module_protocol::kStatusOk, &off, 1);
   TEST_ASSERT_FALSE(board.pumpPort.enable);
-  TEST_ASSERT_FALSE(board.pumpPort.runningLamp);
+  TEST_ASSERT_TRUE(board.pumpPort.runningLamp);
 
   board.pump.update(500 + kShortMs - 1);
   TEST_ASSERT_EQUAL_UINT8(off, board.pump.state());
@@ -814,9 +819,9 @@ void testGetPumpRecordsWhenIdle()
 }
 
 /**
- * A held sample is phase 1, enable high, 12000 mV, and 4000 mA.
- * The open cycle keeps that peak. Lifetime peaks move with the
- * sample. Completed counts stay zero until the cycle closes.
+ * A held sample with the switch open is phase 1, enable high,
+ * 12000 mV, and 4000 mA. The cycle stays closed, so the cycle
+ * record and the lifetime peaks stay zero.
  *
  * @return Nothing.
  */
@@ -836,7 +841,7 @@ void testGetPumpNowReportsHeldSample()
               module_protocol::kPumpNowPayloadLen);
 
   const uint8_t cycle[] = {
-    0x2E, 0xE0, 0x00, 0x00, 0x0F, 0xA0, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
   writeCommand(board.port, module_protocol::kCmdGetPumpCycle, nullptr, 0);
   expectReply(board.port, module_protocol::kStatusOk, cycle,
@@ -844,7 +849,7 @@ void testGetPumpNowReportsHeldSample()
 
   const uint8_t totals[] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x2E, 0xE0, 0x0F, 0xA0, 0x00, 0x00, 0x00, 0x00};
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
   writeCommand(board.port, module_protocol::kCmdGetPumpTotals, nullptr, 0);
   expectReply(board.port, module_protocol::kStatusOk, totals,
               module_protocol::kPumpTotalsPayloadLen);
