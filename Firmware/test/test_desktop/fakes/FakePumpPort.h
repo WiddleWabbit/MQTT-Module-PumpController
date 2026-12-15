@@ -3,12 +3,15 @@
 #include "IPumpPort.h"
 
 /**
- * Records pump-port calls and supplies the nPGD level tests choose.
+ * Records pump-port calls and supplies the levels tests choose.
+ * The switch starts open. The sensor supply starts off.
  */
 class FakePumpPort : public IPumpPort
 {
 public:
   bool enable = false;
+  bool sensorSupply = false;
+  bool switchHigh = false;
   bool runningLamp = false;
   bool warningLamp = false;
   bool statusLow = false;
@@ -27,6 +30,28 @@ public:
   {
     enable = on;
     enableWrites = enableWrites + 1;
+  }
+
+  /**
+   * Records the pressure-switch feed.
+   *
+   * @param on True when the feed is powered.
+   * @return Nothing.
+   */
+  void setSensorSupply(bool on) override
+  {
+    sensorSupply = on;
+  }
+
+  /**
+   * Returns the switch level the test stored. The feed does not
+   * change it. A conducting switch is high.
+   *
+   * @return True when the test has set switchHigh.
+   */
+  bool switchIsHigh() override
+  {
+    return switchHigh;
   }
 
   /**

@@ -4,18 +4,20 @@
 
 ## Purpose
 
-Drives the MCU side of the pressure AND gate from current and `nPGD`,
-and keeps a run record the motherboard can read. `PE2` is that enable.
+Powers the pressure sensor and drives the MCU side of the pressure
+AND gate while a command is live, and keeps a run record the
+motherboard can read. `PD2` is the sensor supply. `PE2` is enable.
 The gate output is LM5060 enable. `PE3` is `nPGD`, active low, pulled
-up on the board. Low means the switch has enhanced.
+up on the board. Low means the MOSFET has enhanced.
 
-`PC2` is the pressure switch. This image leaves it an input and does
-not read it. `PD2` is the sensor supply, held low. Current on the
-shunt is how the firmware tells that the motor is conducting. A
-hardware overcurrent latch and a normal pressure stop look the same
-at the moment current falls: `nPGD` rises and enable is still high.
-The phase stays held.
-`RESET_PUMP` is what cycles enable and clears an LM5060 latch.
+`PC2` is the pressure switch, a plain input. High means conducting.
+The board pull-down holds the pin low when the switch is open or the
+feed is off. Running is enable high and `PC2` high. Held is the
+command still on while that pair is false. The switch opening returns
+running to held and leaves enable high. `nPGD` rising while `PC2`
+stays high leaves the phase running.
+`RESET_PUMP` drops the supply, cycles enable, and clears an LM5060
+latch.
 
 Frame bytes are on the [module link reference](module-link.md). The
 host's poll and MQTT behaviour stay in the motherboard tree.
@@ -36,8 +38,9 @@ the command time and leaves the pins and the open cycle alone.
 Those calls may run from the TWI interrupt. `main.cpp` calls
 `update` with interrupts off.
 
-`IPumpPort` is `setEnable`, `statusIsLow`, `setRunningLamp`,
-`setWarningLamp`, and `readSense`. `AvrPumpPort` is the ATmega328PB
+`IPumpPort` is `setEnable`, `setSensorSupply`, `statusIsLow`,
+`switchIsHigh`, `setRunningLamp`, `setWarningLamp`, and `readSense`.
+`AvrPumpPort` is the ATmega328PB
 adapter. `FakePumpPort` records the same calls and stays fresh, so
 every desktop `update` samples. The AVR driver clears fresh and
 starts the next pair only when the ADC is idle and at least 1 ms
@@ -48,9 +51,10 @@ the EEPROM. `EEPROM.update` skips a byte that already matches. A
 byte that changes can stall the CPU for the program, about 3.4 ms.
 `FakePumpStore` is 256 bytes that start at `0xFF`.
 
-`AvrPumpPort::begin()` drives enable and both lamps low, leaves the
-status pin an input with no internal pull-up, and starts the first
-sense pair. The ADC is 10-bit, AVCC reference, prescaler 64
+`AvrPumpPort::begin()` drives enable and both lamps low, drives the
+sensor supply low, leaves the pressure pin and the status pin as
+inputs with no internal pull-up, and starts the first sense pair.
+The ADC is 10-bit, AVCC reference, prescaler 64
 (125 kHz from the 8 MHz clock). AREF is a capacitor to ground.
 Voltage (ADC1, PC1) converts first, then current (ADC0, PC0). The
 result interrupt stores one result and starts the current
@@ -59,23 +63,25 @@ enabled. The divider and the INA186 drive them.
 
 ## States
 
-| Phase | Enable | `state()` | Green `PB1` | Yellow `PB0` |
-| --- | --- | --- | --- | --- |
-| Off | low | `0` off | off | off |
-| Held | high | `1` on | off | off |
-| Running | high | `1` on | on | off |
-| Fault | low | `2` fault | off | on |
+| Phase | Supply | Enable | `state()` | Green `PB1` | Yellow `PB0` |
+| --- | --- | --- | --- | --- | --- |
+| Off | low | low | `0` off | follows `nPGD` | off |
+| Held | high | high | `1` on | follows `nPGD` | off |
+| Running | high | high | `1` on | follows `nPGD` | off |
+| Fault | low | low | `2` fault | follows `nPGD` | on |
 
 Held and running are reported as on so the host stores the
-`SET_PUMP` result. The green lamp stays off until the phase is
-running. The yellow lamp is on for every fault reason. `GET_FAULT`
-returns the reason and index 0.
+`SET_PUMP` result. Supply and enable are high for that whole
+command. The green lamp follows `nPGD` in every phase, so soft-start
+can be running with the lamp off, and the lamp can stay on after
+the command ends while `nPGD` is still low. The yellow lamp is on
+for every fault reason. `GET_FAULT` returns the reason and index 0.
 
 | Reason | Code | Rule |
 | --- | --- | --- |
-| Slow start | 1 | Current at or above 300 mA and `nPGD` high for 300 ms |
-| Overcurrent | 2 | Current at or above 5000 mA for 60 ms, or that current was seen and the terminal then falls below 10 V while enable stays high |
-| Undercurrent | 3 | Terminal at or above 10 V and current under 300 mA for 1000 ms |
+| Slow start | 1 | An open cycle, current still up, and `nPGD` high for 300 ms |
+| Overcurrent | 2 | While held or running: current at or above 5000 mA for 60 ms, or that current was seen and the terminal then falls below 10 V while enable stays high |
+| Undercurrent | 3 | While held or running: terminal at or above 10 V and current under 300 mA for 1000 ms. An open switch still counts |
 | Stuck on | 4 | Enable low, and either the terminal stays at or above 10 V or current stays at or above 300 mA, for 100 ms |
 
 The stuck-on window restarts once the terminal is under 10 V and the current is under 300 mA.
@@ -84,46 +90,49 @@ The first reason stays until `RESET_PUMP`. A current at or above
 5000 mA that falls back under that level while the terminal stays
 above 10 V is not remembered. A normal stop under 5000 mA does not
 latch overcurrent. The memory that the terminal reached 10 V clears
-when Running returns to Held. The next rise is a new start. A fall
-below 10 V after this start has reached 10 V still latches. Enable
-high with neither voltage nor current stays held.
+when Running returns to Held, which is the switch opening. The next
+rise is a new start. A fall below 10 V after this start has reached
+10 V still latches. Enable high with the switch open stays held,
+including when voltage and current are both gone.
 
 ```text
-Off --turnOn, nPGD high--> Held --nPGD low--> Running
-                             |                    |
-                             |                    +--current falls, nPGD stays low--> Running
-                             |                    +--current already low, nPGD high--> Held
-                             |                    +--current stays up, nPGD high for the limit--> Fault
-                             +--current stays up, nPGD high for the limit--> Fault
-                             +--on-command age elapsed--> Off
+Off --turnOn, switch open--> Held --switch closes--> Running
+                               |                        |
+                               |                        +--switch opens--> Held
+                               |                        +--open cycle, current up, nPGD high for the limit--> Fault
+                               +--same window, when a cycle is already open--> Fault
+                               +--on-command age elapsed--> Off
 
-Running or Held + on-command age --> Off
-Fault + turnOn    stays Fault, enable stays low
-Fault + turnOff   stays Fault, enable stays low
-any + reset       Off, enable low, both lamps off, totals kept
+Running or Held + on-command age --> Off, supply low, enable low
+Fault + turnOn    stays Fault, supply stays low
+Fault + turnOff   stays Fault, supply stays low
+any + reset       Off, supply low, enable low, yellow off, totals kept
 Off + turnOn      accepted again
-Held or Running + turnOn    same phase, enable unchanged, command time moves
+Held or Running + turnOn    command time moves, supply and enable stay high
 ```
 
 A second `turnOn` while held or running stores the command time and
 does not restart the load window or the open cycle. `turnOff` closes
-an open cycle, then clears the "cycled since turn on" flag. `nPGD`
-going low does not store a new command time.
+an open cycle, then clears the "cycled since turn on" flag. Closing
+the switch, and `nPGD` going low, do not store a new command time.
 
 Enable low is the LM5060 reset. The firmware drops enable when it
 latches a fault, and again on `reset`. The reported state stays
 fault until `reset`. The next `turnOn` is the rising edge on enable.
 
-Zero current with enable high and `nPGD` high stays held. The old
-fault-on-`nPGD`-alone path is gone. The load window starts on the
-first sample where a cycle is open, current has not fallen, and
-`nPGD` is still high. That arming sample does not fault. A jump
-straight to the limit, with no earlier loaded sample, only arms.
+Zero current with enable high and the switch open stays held. The
+load window starts on the first sample where a cycle is open,
+current has not fallen, and `nPGD` is still high. That arming sample
+does not fault. A jump straight to the limit, with no earlier loaded
+sample, only arms. Current with the switch open does not open a
+cycle, so it does not arm this window.
 
-While running with a cycle open, `nPGD` high and current still up
-stays running through the window, then faults. A short high that
-returns low before the limit stays running. With no open cycle,
-`nPGD` high while running goes held on that sample.
+While the switch stays closed, an open cycle with `nPGD` high and
+current still up stays running through the window, then faults. A
+short high that returns low before the limit stays running. The
+switch opening returns running to held on that sample. An open
+cycle stays open until the shunt closes. Slow start can still finish
+on that open cycle if `nPGD` is high and the current has not fallen.
 
 ## Sequences
 
@@ -136,10 +145,14 @@ keeps the last millivolts and milliamps and does not add another
 average. `nPGD` low on a stale sample waits for the next fresh
 sample before it stamps power-good.
 
-A cycle opens at `onMilliamps` while held or running. It closes when
-current has been at or below `offMilliamps` for the debounce, and
-also on `turnOff`, `reset`, the on-command age, and before a fault.
-An off debounce of 0 closes on that same low sample.
+A cycle opens when enable is high, `PC2` is high, and current is at
+or above `onMilliamps`. The same update can open it as the switch
+closes, before the phase byte becomes running. It does not open
+while the switch is open. It closes when current has been at or
+below `offMilliamps` for the debounce, and also on `turnOff`,
+`reset`, the on-command age, and before a fault. The switch opening
+does not close it. An off debounce of 0 closes on that same low
+sample.
 
 Soft-start is the time from the first sample at or above
 `onMilliamps` until voltage reaches `settledMillivolts`. It is 0
@@ -272,14 +285,21 @@ is past those. Pins are on the
 | `testBootWithStatusHighStaysOff` | Status high at boot, and much later, stays off |
 | `testZeroCurrentStaysHeldPastTheLimit` | `turnOn` with no current stays held past the old nPGD limit |
 | `testSecondTurnOnDoesNotRestartTheWindow` | A later `turnOn` still faults at the original loaded sample's limit, and does not call `setEnable` |
-| `testStatusLowDuringStartTurnsGreenOn` | `nPGD` low while held lights green |
+| `testStatusLowDuringStartTurnsGreenOn` | Power-good during soft-start lights green. The phase is already running |
 | `testStatusHighThroughLimitFaults` | Loaded current with `nPGD` high at the limit faults. A later low stays faulted |
-| `testLimitBoundary` | One millisecond before the limit is still held. The limit instant faults |
+| `testLimitBoundary` | One millisecond before the limit is still running. The limit instant faults |
 | `testUnarmedLimitSampleDoesNotFault` | The sample at the limit only arms. The next full window faults |
-| `testStatusLowAtTurnOnIsRunning` | `nPGD` already low at `turnOn` is running. A second `turnOn` stays there |
+| `testSwitchHighAtTurnOnIsRunning` | The switch already high at `turnOn` is running. Green stays off while `nPGD` is high. A second `turnOn` stays there |
 | `testStatusBlipWhileRunningStaysOn` | A loaded high that returns low stays running. The next full window faults |
 | `testStatusHighWhileRunningFaults` | Loaded current and `nPGD` high for the run window faults |
-| `testRunningWithNoCurrentGoesHeldWhenNpgdRises` | No open cycle and `nPGD` high leaves held on that sample |
+| `testSwitchOpenWithNoCurrentGoesHeld` | The switch opening with no current returns to held on that sample |
+| `testTurnOnWithSwitchOpenStaysHeld` | `turnOn` with the switch open powers the supply, holds enable, reports on, and leaves green off |
+| `testSwitchCloseThenPowerGood` | The switch closing is running with green off. `nPGD` low then lights green and the phase stays running |
+| `testRunningCurrentOpensCycle` | About 303 mA while the switch conducts opens a cycle. Open seconds become 1, then 0 when the shunt closes |
+| `testOpenSwitchCurrentDoesNotOpenCycle` | 4000 mA with the switch open stays held. Voltage and current are reported. The cycle and the lifetime peaks stay zero |
+| `testSwitchOpenLeavesCycleUntilShuntClose` | The switch opening during an open cycle returns to held. Supply and enable stay on. Green follows `nPGD`. The cycle closes on the shunt |
+| `testSwitchFlagFollowsPinAfterSupplyDrops` | The switch flag stays set after `turnOff` while the pin stays high. The enable flag follows enable |
+| `testOpenSwitchAtTenVoltsLatchesUndercurrent` | An open switch, 10 V, and current under 300 mA for 1 s latches undercurrent and drops the supply and enable |
 | `testCommandsWhileFaultedAreIgnored` | `turnOn` and `turnOff` leave the fault latched |
 | `testTurnOffFromHeldAndRunning` | `turnOff` drops enable. A later high stays off |
 | `testResetFromFaultOnAndOff` | `reset` from fault, running, and off returns to off. `turnOn` works again |
@@ -290,15 +310,15 @@ is past those. Pins are on the
 | `testRepeatedOnWhileHeldLeavesEnableHigh` | A second `turnOn` while held does not call `setEnable` |
 | `testCommandLimitIsTheConstructorArgument` | A 1000 ms command age turns the pump off at 1000 ms |
 | `testCommandAgeWhileHeldTurnsOff` | Held with no current turns off at the command age |
-| `testStatusLowDoesNotRefreshCommandAge` | `nPGD` going low leaves the command age on the original `turnOn` |
+| `testStatusLowDoesNotRefreshCommandAge` | The switch closing and `nPGD` going low leave the command age on the original `turnOn` |
 | `testStatusFaultWinsOnTheSharedInstant` | Load window and command age on the same loaded sample stay faulted |
 | `testSharedInstantWithNoCurrentTurnsOff` | That same instant with no current turns off |
 | `testCommandAgeLeavesFaultLatched` | A fault stays faulted across the command age |
 | `testCommandAgeUsesUnsignedWrap` | The command age crosses `0xFFFFFFFF` |
 | `testTurnOnAfterCommandAge` | `turnOn` is accepted after the command age turns the pump off |
-| `testHeldThenCurrentRiseStartsClean` | Held for 30 s at no current, then current and `nPGD` low, runs with a 10 ms soft-start |
+| `testHeldThenCurrentRiseStartsClean` | Held with the switch open, then the switch closes as current rises. Soft-start is 10 ms |
 | `testLoadedCurrentAndNpgdLowRuns` | 4000 mA and `nPGD` low inside the window is running. Now reports 12000 mV and 4000 mA |
-| `testCurrentBlipBeforeNpgdIsFailedStart` | Current that ends before `nPGD` is one failed start. The phase stays held |
+| `testCurrentBlipBeforeNpgdIsFailedStart` | Current that ends before `nPGD` is one failed start. The switch stays closed, so the phase stays running |
 | `testCurrentFallWithNpgdLowStaysRunning` | Current falling while `nPGD` stays low closes the cycle and leaves green on |
 | `testRunClosesIntoHeldWithRecord` | Ramp, then power-good, then current and `nPGD` fall. Minimum ignores the ramp. Averages are the two good samples. The next cycle does not clear the lifetime peak |
 | `testScaleUsesTheProductFractions` | 720 counts is 12000 mV. 620 counts is 4000 mA |
@@ -306,10 +326,10 @@ is past those. Pins are on the
 | `testSoftStartUsesUnsignedWrap` | Soft-start crosses `0xFFFFFFFF` and reports 9 ms |
 | `testStaleSampleDoesNotExtendAverage` | A sample that is not fresh does not change the average |
 | `testPowerGoodWaitsForFreshSample` | `nPGD` low on a stale sample waits for the next fresh sample |
-| `testZeroDebounceClosesOnTheSameSample` | Debounce 0 closes on the first low sample and stays running while `nPGD` is low |
-| `testCommandAgeClosesOpenCycle` | The command age closes the cycle and clears the cycled flag. The `nPGD` flag still follows the pin |
+| `testZeroDebounceClosesOnTheSameSample` | Debounce 0 closes on the first low sample and stays running while the switch conducts |
+| `testCommandAgeClosesOpenCycle` | The command age closes the cycle and clears the cycled flag. The `nPGD` flag and the switch flag still follow the pins |
 | `testRepeatedTurnOnLeavesOpenCycle` | A repeated `turnOn` refreshes the age and leaves the cycle start |
-| `testTurnOffClosesCycle` | `turnOff` closes the cycle and clears the cycled flag |
+| `testTurnOffClosesCycle` | `turnOff` closes the cycle and clears the cycled flag. The `nPGD` flag and the switch flag still follow the pins |
 | `testResetKeepsTotals` | `reset` clears a fault and keeps the completed count and the failed start |
 | `testLongCyclePersists` | A cycle of 200 ms reloads its count and lifetime peaks. The cycle detail does not |
 | `testShortCycleDoesNotPersist` | A cycle under 200 ms is in RAM and is absent from a new pump |

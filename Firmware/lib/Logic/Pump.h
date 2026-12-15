@@ -32,8 +32,12 @@ struct PumpConfig
 
 /**
  * One pump on the LM5060. Enable is the MCU side of the pressure
- * AND gate. Held is enable high while nPGD is high and the motor
- * is not holding current: the pressure switch is doing its job.
+ * AND gate. While the on command is inside its age and no fault is
+ * latched, the sensor supply and enable stay on. The pump does not
+ * wait for the pressure switch. Running is enable on and the switch
+ * conducting. Held is the command still on when that pair is false.
+ * The switch opening is what returns running to held, and that
+ * clears the settled-terminal memory.
  * A fault latches the first reason: current up while nPGD stays
  * high for statusLimitMs, current at or above overcurrentMilliamps
  * for overcurrentLimitMs, that current followed by the terminal
@@ -41,16 +45,15 @@ struct PumpConfig
  * undercurrentMilliamps while the terminal stays settled for
  * undercurrentLimitMs, or, while enable is low for stuckOnLimitMs,
  * the terminal staying settled or current staying at or above
- * onMilliamps. The settled-terminal memory
- * clears when running returns to held, so the next soft-start is
- * not judged against the run that dropped out. Running is enable
- * high after nPGD has gone low.
- * The green lamp follows running. The yellow lamp follows fault.
+ * onMilliamps. An open switch with the terminal still settled can
+ * still latch undercurrent.
+ * The green lamp follows nPGD. The yellow lamp follows fault.
  * Held and running are both reported as on.
  *
- * A cycle opens when current rises through onMilliamps and closes
- * when it falls through offMilliamps for offDebounceMs. Totals for
- * a cycle at least cycleMinMs long are written to the store. The
+ * A cycle opens when the pump is running and current rises through
+ * onMilliamps. It does not open while the switch is open. It closes
+ * when current falls through offMilliamps for offDebounceMs. Totals
+ * for a cycle at least cycleMinMs long are written to the store. The
  * latched fault reason is also kept in the store, so a chip reset
  * comes back faulted until the update after reset().
  *
@@ -67,19 +70,19 @@ public:
    * globals run before the chip is ready. The first update loads
    * the store.
    *
-   * @param port Enable, nPGD, the lamps, and the sense pair.
+   * @param port Enable, the switch, nPGD, the lamps, and the sense pair.
    * @param store Totals and the fault reason, kept across reset.
    * @param config Limits and the sense scale. Copied.
    */
   Pump(IPumpPort& port, IPumpStore& store, const PumpConfig& config);
 
   /**
-   * Loads the store on the first call. Samples the sense pair when
-   * a new one is ready, then the fault watches, then nPGD, then the
-   * on-command age. Writes at most one changed store byte, either
-   * the fault reason or one totals byte. The caller must not run
-   * this concurrently with turnOn, turnOff, reset, or the record
-   * reads.
+   * Loads the store on the first call. Samples the switch, nPGD, and
+   * the sense pair when a new one is ready, then the fault watches,
+   * then the phase from the switch, then the on-command age. Writes
+   * at most one changed store byte, either the fault reason or one
+   * totals byte. The caller must not run this concurrently with
+   * turnOn, turnOff, reset, or the record reads.
    *
    * @param nowMs Milliseconds from the same clock as the last call.
    *        Unsigned wrap is valid.
@@ -129,17 +132,19 @@ public:
   void readFault(uint8_t* dest) const;
 
   /**
-   * Turns the switch on from off. While held or running, records
-   * the command time and leaves enable and the current window alone.
-   * Ignored while faulted.
+   * Powers the sensor and drives enable on from off. The phase is
+   * running when the switch already conducts, and held when it does
+   * not. While held or running, records the command time and leaves
+   * enable and the current window alone. Ignored while faulted.
    *
    * @return Nothing.
    */
   void turnOn();
 
   /**
-   * Turns the switch off from held or running and closes an open
-   * cycle. Ignored while faulted, so only reset() clears a fault.
+   * Turns the pump off from held or running, drops the sensor
+   * supply and enable, and closes an open cycle. Ignored while
+   * faulted, so only reset() clears a fault.
    *
    * @return Nothing.
    */
@@ -190,7 +195,23 @@ private:
   void _applyCommandAge();
 
   /**
-   * Reads nPGD and, when a new pair is ready, the sense scale.
+   * Reads the switch and nPGD into the live flags.
+   *
+   * @return Nothing.
+   */
+  void _samplePins();
+
+  /**
+   * Drives the sensor supply when the level has changed.
+   *
+   * @param on True to power the switch.
+   * @return Nothing.
+   */
+  void _driveSupply(bool on);
+
+  /**
+   * Reads the switch and nPGD and, when a new pair is ready, the
+   * sense scale.
    *
    * @return Nothing.
    */
@@ -204,7 +225,8 @@ private:
   void _noteSample();
 
   /**
-   * Moves between held, running, and fault from nPGD and current.
+   * Latches slow start from nPGD, then moves between held and
+   * running from the switch.
    *
    * @return Nothing.
    */
@@ -249,14 +271,15 @@ private:
   void _notePowerGood();
 
   /**
-   * Moves to off, enable low, both lamps off. Closes an open cycle.
+   * Moves to off. Drops the sensor supply and enable. Closes an
+   * open cycle. The green lamp follows nPGD.
    *
    * @return Nothing.
    */
   void _enterOff();
 
   /**
-   * Moves to held. Enable high, both lamps off. Clears the
+   * Moves to held. Supply and enable stay on. Clears the
    * overcurrent episode so the next soft-start is a new start.
    *
    * @return Nothing.
@@ -264,7 +287,8 @@ private:
   void _enterHeld();
 
   /**
-   * Moves to running. Enable high, green lamp on, yellow lamp off.
+   * Moves to running. Supply and enable stay on. The green lamp
+   * follows nPGD.
    *
    * @return Nothing.
    */
@@ -272,7 +296,8 @@ private:
 
   /**
    * Latches fault with the first reason. A later call keeps that
-   * reason. Closes an open cycle. Enable low, yellow on.
+   * reason. Closes an open cycle. Supply and enable go low. Yellow
+   * comes on.
    *
    * @param reason Pump fault code. Not zero.
    * @return Nothing.
@@ -280,7 +305,9 @@ private:
   void _enterFault(uint8_t reason);
 
   /**
-   * Drives enable and both lamps from the phase.
+   * Drives the supply and enable from the phase. The green lamp
+   * follows nPGD. The yellow lamp follows fault. A level that is
+   * already driven is left alone.
    *
    * @return Nothing.
    */
@@ -421,6 +448,15 @@ private:
   volatile Phase _phase;
   volatile bool _windowArmed;
   volatile bool _npgdLow;
+  volatile bool _switchHigh;
+  volatile bool _enableHigh;
+  bool _enableDriven;
+  bool _supplyOn;
+  bool _supplyDriven;
+  bool _greenOn;
+  bool _greenDriven;
+  bool _yellowOn;
+  bool _yellowDriven;
   volatile uint8_t _faultReason;
   bool _outputWasSettled;
   bool _overcurrentSeen;
