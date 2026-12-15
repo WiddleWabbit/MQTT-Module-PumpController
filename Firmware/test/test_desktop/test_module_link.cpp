@@ -48,6 +48,7 @@ PumpConfig makeConfig(uint32_t statusLimitMs, uint32_t commandLimitMs)
   config.undercurrentMilliamps = 300;
   config.undercurrentLimitMs = 1000;
   config.stuckOnLimitMs = 100;
+  config.restartLimitMs = 3000;
   return config;
 }
 
@@ -609,7 +610,8 @@ void testSetPumpWhileFaultedStaysFault()
 }
 
 /**
- * RESET from fault returns off. A later SET on is accepted.
+ * RESET from fault returns off. A later SET on is accepted once
+ * the restart gap has passed.
  *
  * @return Nothing.
  */
@@ -626,6 +628,7 @@ void testResetClearsFault()
   TEST_ASSERT_FALSE(board.pumpPort.enable);
   TEST_ASSERT_FALSE(board.pumpPort.warningLamp);
 
+  board.pump.update(3000);
   board.pumpPort.statusLow = true;
   writeCommand(board.port, module_protocol::kCmdSetPump, &on, 1);
   expectReply(board.port, module_protocol::kStatusOk, &on, 1);

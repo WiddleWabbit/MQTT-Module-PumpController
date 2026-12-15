@@ -69,9 +69,9 @@ On the AVR the handler runs from the TWI interrupt. On the desktop,
 | `SET_ADDRESS` | disabled, already assigned, or address outside `0x10`–`0x6F` | no reply, no commit |
 | `GET_PUMP_STATE` | empty payload | `Ok` and one state byte. See the [pump reference](pump.md). This read does not refresh the on-command age |
 | `GET_PUMP_STATE` | any payload | `BadLength`. The pump is unchanged |
-| `SET_PUMP` | one byte, `0` or `1` | `Ok` and the state byte. Off drops the sensor supply and enable. On powers the supply and holds enable. A further on while held or running leaves enable high and refreshes the on-command age. A fault stays faulted |
+| `SET_PUMP` | one byte, `0` or `1` | `Ok` and the state byte. Off drops the sensor supply and enable. On powers the supply and holds enable when a start is allowed. Inside the restart gap enable stays low. A further on refreshes the on-command age. A fault stays faulted. The gap is on the [pump reference](pump.md) |
 | `SET_PUMP` | empty, two bytes, or a byte other than `0` or `1` | `BadLength`. The pump is unchanged |
-| `RESET_PUMP` | empty payload | clears a fault, drops the sensor supply, and drops enable. `Ok` and the state byte |
+| `RESET_PUMP` | empty payload | clears a fault, drops the sensor supply, and drops enable. The last start time stays, so a following on inside the gap leaves enable low. `Ok` and the state byte |
 | `RESET_PUMP` | any payload | `BadLength`. The pump is unchanged |
 | `GET_PUMP_NOW` | empty payload | `Ok` and 8 bytes. See the layout below. Does not refresh the on-command age |
 | `GET_PUMP_NOW` | any payload | `BadLength`. The pump is unchanged |
@@ -170,7 +170,7 @@ values it was given.
 | `testSetPumpOnAndOff` | `SET` on powers the supply and holds enable. `SET` off drops both |
 | `testSetPumpRejectsBadPayload` | Fault, empty, and two-byte `SET` payloads are `BadLength` |
 | `testSetPumpWhileFaultedStaysFault` | `SET` on or off while faulted returns fault and leaves enable low |
-| `testResetClearsFault` | `RESET` returns off. A later `SET` on runs |
+| `testResetClearsFault` | `RESET` returns off. A later `SET` on, once the restart gap has passed, runs |
 | `testResetRejectsPayload` | A payload is `BadLength` and the fault stays |
 | `testStartTimeoutReportsFault` | `GET` during the loaded window is on, green off. After the limit it is fault, yellow on |
 | `testRunningReportsOnAndGreen` | `SET` on with `nPGD` low reports on and lights green |

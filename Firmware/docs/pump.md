@@ -6,17 +6,29 @@
 
 `Pump` powers the pressure sensor and drives the MCU side of the
 pressure AND gate while a command is live. It keeps the two lamps
-and the run record. The pump is running when enable is high and the
-pressure switch conducts. Held is that same command while the switch
-is open. `nPGD` low means the MOSFET has enhanced. Current through
-the shunt opens and closes a cycle, and a cycle opens only while
-the pump is running.
+and the run record. A command on means the pipe should hold
+pressure. The motor runs when enable is high and the pressure
+switch conducts. Held is that same command while the motor is not
+running, including the gap between starts. `nPGD` low means the
+MOSFET has enhanced. Current through the shunt opens and closes a
+cycle, and a cycle opens only while the motor is running.
+
+A start is that moment enable is on and the switch conducts. The
+next start waits 3 seconds. The first start after a chip reset may
+happen at once. The loop does not wait. If the switch opens before
+those 3 seconds, enable goes low until they have passed and the
+sensor stays powered, so the switch can still be read. A run that
+has already lasted 3 seconds leaves enable high when the switch
+opens. Turn-off, the 3 minute age, and a latched fault drop the
+supply and enable on that pass.
 
 The first fault reason latches: slow start, overcurrent,
-undercurrent, or a stuck output. The green lamp follows `nPGD`.
-The yellow lamp follows fault. Held and running are both reported
-as on. `GET_FAULT` reports the reason. Turn-off, the command age,
-and a latched fault drop the sensor supply and enable.
+undercurrent, or a stuck output. The three run faults count only
+while the motor should be running, and each one starts again from
+zero after the pump stops. Stuck on is the output still up when
+the pump should be off. The green lamp follows `nPGD`. The yellow
+lamp follows fault. Held and running are both reported as on.
+`GET_FAULT` reports the reason.
 
 ## Where it sits
 
@@ -48,38 +60,46 @@ Pump
 update(nowMs)
   load the store the first time
   sample the switch, nPGD, and the sense pair when a new one is ready
-    open a cycle at 300 mA while enable is high and the switch conducts
+    open a cycle at 300 mA during a start
     track peaks and soft-start
     close the cycle after 150 mA for the off debounce
-  slow start: an open cycle, current still up, nPGD high, fault at 300 ms
-  switch closed and held: running
-  switch open and running: held
+  a start is enable on and the switch conducting, at most once every 3 seconds
+  slow start, overcurrent, and undercurrent only during that start
+  stuck on when the pump should be off and the output stays up
   on-command age: held or running turns off
-  supply and enable for held or running; green from nPGD; yellow from fault
+  supply on for held or running; enable when a start is allowed
+  green from nPGD; yellow from fault
   program at most one changed totals byte, or the fault byte
 ```
 
 `turnOn` from off powers the sensor, stores the command time, and
-samples the switch. A high pin is running. An open switch is held.
-Both are reported as on. A later `turnOn` while held or running
-stores the command time again and leaves enable and the open cycle
-alone. `turnOff` from held or running drops the supply and enable
-and closes an open cycle. `turnOn` and `turnOff` leave a fault
-latched. `reset` returns to off from any phase, drops the supply,
-and keeps the totals. A later `turnOn` is accepted.
+samples the switch. A conducting switch is running when a start is
+allowed, and held while the restart gap is still open. An open
+switch is held. Both are reported as on. A later `turnOn` while
+held or running stores the command time again and leaves the open
+cycle alone. `turnOff` from held or running drops the supply and
+enable and closes an open cycle. `turnOn` and `turnOff` leave a
+fault latched. `reset` returns to off from any phase, drops the
+supply, and keeps the totals and the last start time. A later
+`turnOn` is accepted.
 
-The switch opening returns running to held and leaves the supply
-and enable on. An open cycle waits for the shunt to close. Current
-that falls while `nPGD` stays low closes the cycle and leaves the
-green lamp on. The green lamp follows `nPGD`. An open switch with
-the terminal still at 10 V can still latch undercurrent.
+The switch opening returns running to held. The supply stays on.
+Enable goes low when the run is shorter than 3 seconds, and stays
+high when the run has already lasted that long. An open cycle waits
+for the shunt to close. Current that falls while `nPGD` stays low
+closes the cycle and leaves the green lamp on. The green lamp
+follows `nPGD`. An open switch with the terminal down is not a run
+fault. The terminal still at 10 V, or current still at 300 mA, for
+100 ms is stuck on.
 
 ## What is stored, and who reads it
 
-The phase, the on-command time, the open or last cycle, and the
-totals live in RAM. The sensor supply, enable, the switch sample,
-and the lamps are driven again each pass. A chip reset starts from
-off with the supply held low. `state()` returns `0` off, `1` on,
+The phase, the on-command time, the last start time, the open or
+last cycle, and the totals live in RAM. The last start time
+survives turn-off, the command age, and `reset`. A chip reset
+forgets it. The sensor supply, enable, the switch sample, and the
+lamps are driven again each pass. A chip reset starts from off
+with the supply held low. `state()` returns `0` off, `1` on,
 or `2` fault. The three record reads fill `GET_PUMP_NOW`,
 `GET_PUMP_CYCLE`, and `GET_PUMP_TOTALS`. The host reads those
 replies.

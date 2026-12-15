@@ -76,7 +76,8 @@ sense pins on its own port. The motherboard reads the sense line,
 which `SNS_PIN` holds low. The supply, enable, and the switch sample
 are rebuilt each pass. They are not kept across reset.
 
-The pump stores its phase, the run record, and the on-command time.
+The pump stores its phase, the last start time, the run record, and
+the on-command time.
 Totals that have been saved also live in EEPROM, and so does the
 latched fault reason. The link stores the
 address and whether it has been assigned. The TWI1 adapter stores the
