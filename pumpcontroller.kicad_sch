@@ -3651,9 +3651,6 @@
 			(embedded_fonts no)
 		)
 		(symbol "ONSEMI Transistors:MMBT5401LT1G"
-			(pin_numbers
-				(hide yes)
-			)
 			(pin_names
 				(offset 0)
 			)
