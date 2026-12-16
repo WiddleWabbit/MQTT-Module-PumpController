@@ -28,25 +28,35 @@ struct PumpConfig
   uint16_t undercurrentMilliamps;
   uint32_t undercurrentLimitMs;
   uint32_t stuckOnLimitMs;
+  uint32_t restartLimitMs;
 };
 
 /**
  * One pump on the LM5060. Enable is the MCU side of the pressure
  * AND gate. While the on command is inside its age and no fault is
- * latched, the sensor supply and enable stay on. The pump does not
- * wait for the pressure switch. Running is enable on and the switch
- * conducting. Held is the command still on when that pair is false.
- * The switch opening is what returns running to held, and that
- * clears the settled-terminal memory.
- * A fault latches the first reason: current up while nPGD stays
- * high for statusLimitMs, current at or above overcurrentMilliamps
- * for overcurrentLimitMs, that current followed by the terminal
- * falling below settledMillivolts, current below
- * undercurrentMilliamps while the terminal stays settled for
- * undercurrentLimitMs, or, while enable is low for stuckOnLimitMs,
- * the terminal staying settled or current staying at or above
- * onMilliamps. An open switch with the terminal still settled can
- * still latch undercurrent.
+ * latched, the sensor supply stays on. A start is the moment enable
+ * is on and the switch conducts. The next start waits until
+ * restartLimitMs after that moment. The moment stays in RAM and
+ * survives turn-off, the command age, and reset(). A chip reset
+ * forgets it, so the first start after boot may be immediate.
+ * If the switch opens before the limit, enable goes low until it
+ * has passed and the supply stays on. A run that has already lasted
+ * the limit leaves enable high when the switch opens. Turn-off, the
+ * command age, and a fault drop the supply and enable on that pass.
+ * Running is that start. Held is the command still on otherwise,
+ * including the gap, where the enable flag is clear.
+ * A fault latches the first reason. Slow start, overcurrent, and
+ * undercurrent run only during a start, and each one begins again
+ * from zero after the pump stops. Slow start is current at or above
+ * onMilliamps while nPGD stays high for statusLimitMs. Overcurrent
+ * is current at or above overcurrentMilliamps for overcurrentLimitMs,
+ * or that current after this start has reached settledMillivolts
+ * followed by the terminal falling below it. Undercurrent is current
+ * below undercurrentMilliamps while the terminal stays settled for
+ * undercurrentLimitMs, once nPGD has been low on this start. Stuck
+ * on is the switch open or enable low, with the terminal still
+ * settled or current still at or above onMilliamps, for
+ * stuckOnLimitMs.
  * The green lamp follows nPGD. The yellow lamp follows fault.
  * Held and running are both reported as on.
  *
@@ -78,11 +88,12 @@ public:
 
   /**
    * Loads the store on the first call. Samples the switch, nPGD, and
-   * the sense pair when a new one is ready, then the fault watches,
-   * then the phase from the switch, then the on-command age. Writes
-   * at most one changed store byte, either the fault reason or one
-   * totals byte. The caller must not run this concurrently with
-   * turnOn, turnOff, reset, or the record reads.
+   * the sense pair when a new one is ready, decides whether a start
+   * is underway, then the fault watches, then the phase, then the
+   * on-command age. Writes at most one changed store byte, either
+   * the fault reason or one totals byte. The caller must not run
+   * this concurrently with turnOn, turnOff, reset, or the record
+   * reads.
    *
    * @param nowMs Milliseconds from the same clock as the last call.
    *        Unsigned wrap is valid.
@@ -132,10 +143,11 @@ public:
   void readFault(uint8_t* dest) const;
 
   /**
-   * Powers the sensor and drives enable on from off. The phase is
-   * running when the switch already conducts, and held when it does
-   * not. While held or running, records the command time and leaves
-   * enable and the current window alone. Ignored while faulted.
+   * Powers the sensor from off. The phase is running when the switch
+   * already conducts and a start is allowed, and held otherwise.
+   * While held or running, records the command time and leaves the
+   * open cycle alone. A start still inside restartLimitMs keeps
+   * enable low. Ignored while faulted.
    *
    * @return Nothing.
    */
@@ -153,8 +165,9 @@ public:
   /**
    * Clears a fault and turns the switch off. Enable low is the
    * LM5060 reset. The RAM fault clears now. The stored reason
-   * clears on the next update(). Totals are kept. A later turnOn()
-   * is accepted.
+   * clears on the next update(). Totals are kept. The last start
+   * time is kept, so a turnOn() inside the restart limit stays in
+   * the gap. A later turnOn() is accepted.
    *
    * @return Nothing.
    */
@@ -211,11 +224,28 @@ private:
 
   /**
    * Reads the switch and nPGD and, when a new pair is ready, the
-   * sense scale.
+   * sense scale. The cycle is noted after the start decision.
    *
    * @return Nothing.
    */
   void _takeSense();
+
+  /**
+   * Decides whether this pass is a start, and whether enable is
+   * wanted. A start that has just ended clears the run-fault timers.
+   * The last start time is left as it is.
+   *
+   * @return Nothing.
+   */
+  void _decideMotorRun();
+
+  /**
+   * Clears the slow-start, overcurrent, and undercurrent timers,
+   * including the settled-terminal and power-good memories.
+   *
+   * @return Nothing.
+   */
+  void _clearRunTimers();
 
   /**
    * Opens, updates, or closes a cycle from the latest sample.
@@ -225,32 +255,41 @@ private:
   void _noteSample();
 
   /**
-   * Latches slow start from nPGD, then moves between held and
-   * running from the switch.
+   * Latches slow start while a start is underway, current stays at
+   * or above onMilliamps, and nPGD stays high.
    *
    * @return Nothing.
    */
-  void _watchSwitch();
+  void _watchSlowStart();
 
   /**
-   * Latches overcurrent from a sustained high sample or from a
-   * high sample followed by the terminal voltage falling.
+   * Moves between held and running from the start decision.
+   *
+   * @return Nothing.
+   */
+  void _applyRunPhase();
+
+  /**
+   * Latches overcurrent during a start, from a sustained high
+   * sample or from a high sample followed by the terminal falling.
    *
    * @return Nothing.
    */
   void _watchOvercurrent();
 
   /**
-   * Latches undercurrent when the terminal stays settled and the
-   * current stays below the floor.
+   * Latches undercurrent during a start, once nPGD has been low,
+   * when the terminal stays settled and the current stays below
+   * the floor.
    *
    * @return Nothing.
    */
   void _watchUndercurrent();
 
   /**
-   * Latches a stuck output when enable is low and either the
-   * terminal stays settled or current stays at or above onMilliamps.
+   * Latches a stuck output when the pump should be off and either
+   * the terminal stays settled or current stays at or above
+   * onMilliamps. Idle during a start.
    *
    * @return Nothing.
    */
@@ -279,8 +318,8 @@ private:
   void _enterOff();
 
   /**
-   * Moves to held. Supply and enable stay on. Clears the
-   * overcurrent episode so the next soft-start is a new start.
+   * Moves to held. The supply stays on. Enable follows the start
+   * decision. Clears the run-fault timers so the next start is new.
    *
    * @return Nothing.
    */
@@ -305,9 +344,9 @@ private:
   void _enterFault(uint8_t reason);
 
   /**
-   * Drives the supply and enable from the phase. The green lamp
-   * follows nPGD. The yellow lamp follows fault. A level that is
-   * already driven is left alone.
+   * Drives the supply from the phase and enable from the start
+   * decision. The green lamp follows nPGD. The yellow lamp follows
+   * fault. A level that is already driven is left alone.
    *
    * @return Nothing.
    */
@@ -466,6 +505,11 @@ private:
   uint32_t _overcurrentSinceMs;
   uint32_t _underSinceMs;
   uint32_t _stuckSinceMs;
+  bool _startSeen;
+  uint32_t _startMs;
+  bool _inStart;
+  bool _enableWanted;
+  bool _runPowerGood;
 
   bool _storeLoaded;
   bool _senseFresh;

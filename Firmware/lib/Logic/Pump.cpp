@@ -43,6 +43,11 @@ Pump::Pump(IPumpPort& port, IPumpStore& store, const PumpConfig& config)
     _overcurrentSinceMs(0),
     _underSinceMs(0),
     _stuckSinceMs(0),
+    _startSeen(false),
+    _startMs(0),
+    _inStart(false),
+    _enableWanted(false),
+    _runPowerGood(false),
     _storeLoaded(false),
     _senseFresh(false),
     _cycleOpen(false),
@@ -90,11 +95,12 @@ Pump::Pump(IPumpPort& port, IPumpStore& store, const PumpConfig& config)
 
 /**
  * Loads the store on the first call. Samples the switch, nPGD, and
- * the sense pair when a new one is ready, then the fault watches,
- * then the phase from the switch, then the on-command age. Writes
- * at most one changed store byte, either the fault reason or one
- * totals byte. The caller must not run this concurrently with
- * turnOn, turnOff, reset, or the record reads.
+ * the sense pair when a new one is ready, decides whether a start
+ * is underway, then the fault watches, then the phase, then the
+ * on-command age. Writes at most one changed store byte, either
+ * the fault reason or one totals byte. The caller must not run
+ * this concurrently with turnOn, turnOff, reset, or the record
+ * reads.
  *
  * @param nowMs Milliseconds from the same clock as the last call.
  *        Unsigned wrap is valid.
@@ -110,9 +116,19 @@ void Pump::update(uint32_t nowMs)
     _storeLoaded = true;
   }
   _takeSense();
+  _decideMotorRun();
+  if (_senseFresh)
+  {
+    _noteSample();
+  }
   _watchOvercurrent();
   _watchUndercurrent();
-  _watchSwitch();
+  _watchSlowStart();
+  _applyRunPhase();
+  if (_senseFresh && _npgdLow)
+  {
+    _notePowerGood();
+  }
   _applyCommandAge();
   _watchStuckOn();
   _applyOutputs();
@@ -236,10 +252,11 @@ void Pump::readFault(uint8_t* dest) const
 }
 
 /**
- * Powers the sensor and drives enable on from off. The phase is
- * running when the switch already conducts, and held when it does
- * not. While held or running, records the command time and leaves
- * enable and the current window alone. Ignored while faulted.
+ * Powers the sensor from off. The phase is running when the switch
+ * already conducts and a start is allowed, and held otherwise.
+ * While held or running, records the command time and leaves the
+ * open cycle alone. A start still inside restartLimitMs keeps
+ * enable low. Ignored while faulted.
  *
  * @return Nothing.
  */
@@ -254,6 +271,8 @@ void Pump::turnOn()
   {
     _noteOn();
     _samplePins();
+    _decideMotorRun();
+    _applyRunPhase();
     _applyOutputs();
     return;
   }
@@ -265,12 +284,10 @@ void Pump::turnOn()
   _noteOn();
   _driveSupply(true);
   _samplePins();
-  if (_switchHigh)
-  {
-    _enterRunning();
-    return;
-  }
-  _enterHeld();
+  _phase = Phase::Held;
+  _decideMotorRun();
+  _applyRunPhase();
+  _applyOutputs();
 }
 
 /**
@@ -339,7 +356,7 @@ void Pump::_driveSupply(bool on)
 
 /**
  * Reads the switch and nPGD and, when a new pair is ready, the
- * sense scale.
+ * sense scale. The cycle is noted after the start decision.
  *
  * @return Nothing.
  */
@@ -356,7 +373,71 @@ void Pump::_takeSense()
                       _config.millivoltsDen);
   _currentMa = _scale(sense.currentCounts, _config.milliampsNum,
                       _config.milliampsDen);
-  _noteSample();
+}
+
+/**
+ * Decides whether this pass is a start, and whether enable is
+ * wanted. A start that has just ended clears the run-fault timers.
+ * The last start time is left as it is.
+ *
+ * @return Nothing.
+ */
+void Pump::_decideMotorRun()
+{
+  const Phase phase = _phase;
+  const bool commanded = phase == Phase::Held || phase == Phase::Running;
+  if (!commanded)
+  {
+    if (_inStart)
+    {
+      _clearRunTimers();
+    }
+    _inStart = false;
+    _enableWanted = false;
+    return;
+  }
+
+  const bool allowed = !_startSeen ||
+      static_cast<uint32_t>(_nowMs - _startMs) >= _config.restartLimitMs;
+  if (_switchHigh && (_inStart || allowed))
+  {
+    if (!_inStart)
+    {
+      _startMs = _nowMs;
+      _startSeen = true;
+      _clearRunTimers();
+    }
+    _inStart = true;
+    _enableWanted = true;
+    if (_npgdLow)
+    {
+      _runPowerGood = true;
+    }
+    return;
+  }
+
+  if (_inStart)
+  {
+    _clearRunTimers();
+  }
+  _inStart = false;
+  _enableWanted = !_switchHigh && allowed;
+}
+
+/**
+ * Clears the slow-start, overcurrent, and undercurrent timers,
+ * including the settled-terminal and power-good memories.
+ *
+ * @return Nothing.
+ */
+void Pump::_clearRunTimers()
+{
+  _windowArmed = false;
+  _outputWasSettled = false;
+  _overcurrentSeen = false;
+  _overcurrentArmed = false;
+  _underArmed = false;
+  _runPowerGood = false;
 }
 
 /**
@@ -385,7 +466,7 @@ void Pump::_noteSample()
     _fallen = elapsed >= _config.offDebounceMs;
   }
 
-  const bool running = _enableHigh && _switchHigh;
+  const bool running = _inStart;
   if (!_cycleOpen && running && _currentMa >= _config.onMilliamps)
   {
     _openCycle();
@@ -409,11 +490,7 @@ void Pump::_noteSample()
  */
 void Pump::_watchOvercurrent()
 {
-  if (_phase != Phase::Held && _phase != Phase::Running)
-  {
-    return;
-  }
-  if (!_senseFresh)
+  if (!_inStart || !_senseFresh)
   {
     return;
   }
@@ -469,8 +546,9 @@ void Pump::_watchOvercurrent()
  */
 void Pump::_watchUndercurrent()
 {
-  if (_phase != Phase::Held && _phase != Phase::Running)
+  if (!_inStart || !_runPowerGood)
   {
+    _underArmed = false;
     return;
   }
   if (!_senseFresh)
@@ -500,14 +578,15 @@ void Pump::_watchUndercurrent()
 }
 
 /**
- * Latches a stuck output when enable is low and either the
- * terminal stays settled or current stays at or above onMilliamps.
+ * Latches a stuck output when the pump should be off and either
+ * the terminal stays settled or current stays at or above
+ * onMilliamps. Idle during a start and while faulted.
  *
  * @return Nothing.
  */
 void Pump::_watchStuckOn()
 {
-  if (_phase != Phase::Off)
+  if (_phase == Phase::Fault || _inStart)
   {
     _stuckArmed = false;
     return;
@@ -553,60 +632,54 @@ void Pump::_clearFaultWatch()
 }
 
 /**
- * Latches slow start from nPGD, then moves between held and
- * running from the switch.
+ * Latches slow start while a start is underway, current stays at
+ * or above onMilliamps, and nPGD stays high.
  *
  * @return Nothing.
  */
-void Pump::_watchSwitch()
+void Pump::_watchSlowStart()
+{
+  const bool loaded = _inStart && !_npgdLow &&
+                      _currentMa >= _config.onMilliamps;
+  if (!loaded)
+  {
+    _windowArmed = false;
+    return;
+  }
+  if (!_windowArmed)
+  {
+    _windowArmed = true;
+    _windowStartedAt = _nowMs;
+    return;
+  }
+  const uint32_t elapsed =
+      static_cast<uint32_t>(_nowMs - _windowStartedAt);
+  if (elapsed >= _config.statusLimitMs)
+  {
+    _enterFault(module_protocol::kPumpFaultSlowStart);
+  }
+}
+
+/**
+ * Moves between held and running from the start decision.
+ *
+ * @return Nothing.
+ */
+void Pump::_applyRunPhase()
 {
   if (_phase == Phase::Fault || _phase == Phase::Off)
   {
     return;
   }
-  if (_npgdLow)
+  if (_inStart)
   {
-    _windowArmed = false;
-    if (_senseFresh)
-    {
-      _notePowerGood();
-    }
-  }
-  else if (_cycleOpen && !_fallen)
-  {
-    if (!_windowArmed)
-    {
-      _windowArmed = true;
-      _windowStartedAt = _nowMs;
-    }
-    else
-    {
-      const uint32_t elapsed =
-          static_cast<uint32_t>(_nowMs - _windowStartedAt);
-      if (elapsed >= _config.statusLimitMs)
-      {
-        _enterFault(module_protocol::kPumpFaultSlowStart);
-      }
-    }
-  }
-  else
-  {
-    _windowArmed = false;
-  }
-
-  if (_phase == Phase::Fault)
-  {
-    return;
-  }
-  if (_switchHigh)
-  {
-    if (_phase == Phase::Held)
+    if (_phase != Phase::Running)
     {
       _enterRunning();
     }
     return;
   }
-  if (_phase == Phase::Running)
+  if (_phase != Phase::Held)
   {
     _enterHeld();
   }
@@ -731,6 +804,12 @@ void Pump::_enterOff()
     _closeCycle();
   }
   _cycledSinceOn = false;
+  if (_inStart)
+  {
+    _clearRunTimers();
+  }
+  _inStart = false;
+  _enableWanted = false;
   _phase = Phase::Off;
   _windowArmed = false;
   _clearFaultWatch();
@@ -738,19 +817,15 @@ void Pump::_enterOff()
 }
 
 /**
- * Moves to held. Supply and enable stay on. Clears the
- * overcurrent episode. The switch opening lands here while the
- * command stays on, and the next soft-start must not be judged
- * against the terminal voltage from the run that dropped out.
+ * Moves to held. The supply stays on. Enable follows the start
+ * decision. Clears the run-fault timers so the next start is new.
  *
  * @return Nothing.
  */
 void Pump::_enterHeld()
 {
   _phase = Phase::Held;
-  _outputWasSettled = false;
-  _overcurrentSeen = false;
-  _overcurrentArmed = false;
+  _clearRunTimers();
   _applyOutputs();
 }
 
@@ -786,6 +861,9 @@ void Pump::_enterFault(uint8_t reason)
     _closeCycle();
   }
   _faultReason = reason;
+  _inStart = false;
+  _enableWanted = false;
+  _runPowerGood = false;
   _phase = Phase::Fault;
   _windowArmed = false;
   _overcurrentArmed = false;
@@ -800,16 +878,17 @@ void Pump::_enterFault(uint8_t reason)
 }
 
 /**
- * Drives the supply and enable from the phase. The green lamp
- * follows nPGD. The yellow lamp follows fault. A level that is
- * already driven is left alone.
+ * Drives the supply from the phase and enable from the start
+ * decision. The green lamp follows nPGD. The yellow lamp follows
+ * fault. A level that is already driven is left alone.
  *
  * @return Nothing.
  */
 void Pump::_applyOutputs()
 {
   const Phase phase = _phase;
-  const bool enable = phase == Phase::Held || phase == Phase::Running;
+  const bool live = phase == Phase::Held || phase == Phase::Running;
+  const bool enable = live && _enableWanted;
   const bool green = _npgdLow;
   const bool yellow = phase == Phase::Fault;
   if (!_enableDriven || _enableHigh != enable)
@@ -818,7 +897,7 @@ void Pump::_applyOutputs()
     _enableHigh = enable;
     _enableDriven = true;
   }
-  _driveSupply(enable);
+  _driveSupply(live);
   if (!_greenDriven || _greenOn != green)
   {
     _port.setRunningLamp(green);

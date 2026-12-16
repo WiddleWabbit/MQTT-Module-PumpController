@@ -13,11 +13,17 @@ up on the board. Low means the MOSFET has enhanced.
 `PC2` is the pressure switch, a plain input. High means conducting.
 The board pull-down holds the pin low when the switch is open or the
 feed is off. Running is enable high and `PC2` high. Held is the
-command still on while that pair is false. The switch opening returns
-running to held and leaves enable high. `nPGD` rising while `PC2`
-stays high leaves the phase running.
+command still on while that pair is false, including the restart
+gap. A start is the moment that pair becomes true. The next start
+waits `PUMP_RESTART_LIMIT_MS`. The moment stays in RAM and survives
+`turnOff`, the command age, and `reset`. A chip reset forgets it.
+If the switch opens before the limit, enable goes low until it has
+passed and the supply stays on. A run that has already lasted the
+limit leaves enable high. `nPGD` rising while `PC2` stays high
+leaves the phase running.
+
 `RESET_PUMP` drops the supply, cycles enable, and clears an LM5060
-latch.
+latch. The last start time stays.
 
 Frame bytes are on the [module link reference](module-link.md). The
 host's poll and MQTT behaviour stay in the motherboard tree.
@@ -29,12 +35,13 @@ copies the settings. The phase starts off. The constructor does not
 touch the pins or the store, because globals run before the chip is
 ready. The first `update` loads the store.
 
-`update(uint32_t nowMs)` samples, moves the phase, applies the
-on-command age, then writes at most one changed totals byte.
-`state()` returns the wire byte. `readNow`, `readCycle`, and
-`readTotals` fill the three payloads. `turnOn`, `turnOff`, and
-`reset` change the phase. A `turnOn` while held or running stores
-the command time and leaves the pins and the open cycle alone.
+`update(uint32_t nowMs)` samples, decides whether a start is
+underway, moves the phase, applies the on-command age, then writes
+at most one changed store byte. `state()` returns the wire byte.
+`readNow`, `readCycle`, and `readTotals` fill the three payloads.
+`turnOn`, `turnOff`, and `reset` change the phase. A `turnOn` while
+held or running stores the command time and leaves the open cycle
+alone. A start still inside the restart limit keeps enable low.
 Those calls may run from the TWI interrupt. `main.cpp` calls
 `update` with interrupts off.
 
@@ -66,49 +73,68 @@ enabled. The divider and the INA186 drive them.
 | Phase | Supply | Enable | `state()` | Green `PB1` | Yellow `PB0` |
 | --- | --- | --- | --- | --- | --- |
 | Off | low | low | `0` off | follows `nPGD` | off |
-| Held | high | high | `1` on | follows `nPGD` | off |
+| Held, start allowed | high | high | `1` on | follows `nPGD` | off |
+| Held, restart gap | high | low | `1` on | follows `nPGD` | off |
 | Running | high | high | `1` on | follows `nPGD` | off |
 | Fault | low | low | `2` fault | follows `nPGD` | on |
 
 Held and running are reported as on so the host stores the
-`SET_PUMP` result. Supply and enable are high for that whole
-command. The green lamp follows `nPGD` in every phase, so soft-start
-can be running with the lamp off, and the lamp can stay on after
-the command ends while `nPGD` is still low. The yellow lamp is on
-for every fault reason. `GET_FAULT` returns the reason and index 0.
+`SET_PUMP` result. The supply is high for the whole command. Enable
+is high during a start, and while the switch is open once the
+restart limit has passed. Enable is low for the gap, including when
+the switch closes again before the limit. The green lamp follows
+`nPGD` in every phase, so soft-start can be running with the lamp
+off, and the lamp can stay on after the command ends while `nPGD`
+is still low. The yellow lamp is on for every fault reason.
+`GET_FAULT` returns the reason and index 0.
 
 | Reason | Code | Rule |
 | --- | --- | --- |
-| Slow start | 1 | An open cycle, current still up, and `nPGD` high for 300 ms |
-| Overcurrent | 2 | While held or running: current at or above 5000 mA for 60 ms, or that current was seen and the terminal then falls below 10 V while enable stays high |
-| Undercurrent | 3 | While held or running: terminal at or above 10 V and current under 300 mA for 1000 ms. An open switch still counts |
-| Stuck on | 4 | Enable low, and either the terminal stays at or above 10 V or current stays at or above 300 mA, for 100 ms |
+| Slow start | 1 | During a start: current at or above 300 mA and `nPGD` high for 300 ms |
+| Overcurrent | 2 | During a start: current at or above 5000 mA for 60 ms, or that current after this start has reached 10 V and the terminal then falls below 10 V |
+| Undercurrent | 3 | During a start, once `nPGD` has been low: terminal at or above 10 V and current under 300 mA for 1000 ms. Time before `nPGD` goes low does not count |
+| Stuck on | 4 | The switch is open or enable is low, and the terminal stays at or above 10 V or current stays at or above 300 mA, for 100 ms |
 
-The stuck-on window restarts once the terminal is under 10 V and the current is under 300 mA.
+Slow start, overcurrent, and undercurrent clear when the start
+ends. The next start begins them from zero. That includes the
+memory that this start reached 10 V, and the memory that `nPGD` has
+been low. An open switch, and enable held low in the gap, leave
+those watches idle. A sample that is not fresh does not clear an
+undercurrent window that is already counting. The stuck-on window
+clears once the terminal is under 10 V and the current is under
+300 mA. The first sample only arms it.
 
 The first reason stays until `RESET_PUMP`. A current at or above
 5000 mA that falls back under that level while the terminal stays
 above 10 V is not remembered. A normal stop under 5000 mA does not
-latch overcurrent. The memory that the terminal reached 10 V clears
-when Running returns to Held, which is the switch opening. The next
-rise is a new start. A fall below 10 V after this start has reached
-10 V still latches. Enable high with the switch open stays held,
-including when voltage and current are both gone.
+latch overcurrent. Soft-start inrush under 10 V is only the 60 ms
+path. A fall below 10 V after this start has reached 10 V still
+latches. The switch open with the terminal down and the current
+down is not a fault.
 
 ```text
-Off --turnOn, switch open--> Held --switch closes--> Running
-                               |                        |
-                               |                        +--switch opens--> Held
-                               |                        +--open cycle, current up, nPGD high for the limit--> Fault
-                               +--same window, when a cycle is already open--> Fault
-                               +--on-command age elapsed--> Off
+Off --turnOn, switch open--> Held (enable high)
+                               |
+                               +--switch closes, start allowed--> Running
+                               +--switch closes inside the gap--> Held (enable low)
+                               +--on-command age--> Off
 
-Running or Held + on-command age --> Off, supply low, enable low
-Fault + turnOn    stays Fault, supply stays low
-Fault + turnOff   stays Fault, supply stays low
-any + reset       Off, supply low, enable low, yellow off, totals kept
-Off + turnOn      accepted again
-Held or Running + turnOn    command time moves, supply and enable stay high
+Running --switch opens before the limit--> Held (enable low, supply on)
+        --switch opens after the limit--> Held (enable high, supply on)
+        --slow start, overcurrent, or undercurrent--> Fault
+        --on-command age--> Off
+
+Held (gap) --limit, switch closed--> Running
+           --limit, switch open--> Held (enable high)
+           --turnOff or command age--> Off
+           --terminal or current still up for 100 ms--> Fault
+
+Fault + turnOn or turnOff    stays Fault, supply stays low
+any + reset                  Off, supply low, enable low, yellow off
+                             totals kept, last start time kept
+Off + turnOn                 accepted again
+Held or Running + turnOn     command time moves
+                             enable stays low while the gap is open
 ```
 
 A second `turnOn` while held or running stores the command time and
@@ -117,22 +143,24 @@ an open cycle, then clears the "cycled since turn on" flag. Closing
 the switch, and `nPGD` going low, do not store a new command time.
 
 Enable low is the LM5060 reset. The firmware drops enable when it
-latches a fault, and again on `reset`. The reported state stays
-fault until `reset`. The next `turnOn` is the rising edge on enable.
+latches a fault, during the restart gap, and again on `reset`. The
+reported state stays fault until `reset`. The next `turnOn` is
+accepted. Enable rises on that call only when a start is allowed.
 
-Zero current with enable high and the switch open stays held. The
-load window starts on the first sample where a cycle is open,
-current has not fallen, and `nPGD` is still high. That arming sample
-does not fault. A jump straight to the limit, with no earlier loaded
-sample, only arms. Current with the switch open does not open a
-cycle, so it does not arm this window.
+Zero current with the switch open stays held. The slow-start window
+starts on the first sample of a start where current is at or above
+300 mA and `nPGD` is still high. That arming sample does not fault.
+A jump straight to the limit, with no earlier loaded sample, only
+arms. The window clears when the start ends. Current with the
+switch open does not arm it, and time already spent does not carry
+into the next start.
 
-While the switch stays closed, an open cycle with `nPGD` high and
-current still up stays running through the window, then faults. A
+While the switch stays closed inside the start, current still up
+and `nPGD` high stays running through the window, then faults. A
 short high that returns low before the limit stays running. The
 switch opening returns running to held on that sample. An open
-cycle stays open until the shunt closes. Slow start can still finish
-on that open cycle if `nPGD` is high and the current has not fallen.
+cycle stays open until the shunt closes. Slow start does not
+continue on that open cycle.
 
 ## Sequences
 
@@ -145,10 +173,10 @@ keeps the last millivolts and milliamps and does not add another
 average. `nPGD` low on a stale sample waits for the next fresh
 sample before it stamps power-good.
 
-A cycle opens when enable is high, `PC2` is high, and current is at
-or above `onMilliamps`. The same update can open it as the switch
-closes, before the phase byte becomes running. It does not open
-while the switch is open. It closes when current has been at or
+A cycle opens during a start, when current is at or above
+`onMilliamps`. The same update can open it as the switch closes,
+before the phase byte becomes running. It does not open while the
+switch is open, or while enable is held low in the gap. It closes when current has been at or
 below `offMilliamps` for the debounce, and also on `turnOff`,
 `reset`, the on-command age, and before a fault. The switch opening
 does not close it. An off debounce of 0 closes on that same low
@@ -177,12 +205,17 @@ cycle's flag can remain through the fault. Entering off clears it.
 Run seconds are the cycle length divided by 1000, capped at 65535.
 `GET_PUMP_NOW` reports that figure only while the cycle is open.
 
-Unsigned subtraction times the load window and the on-command age.
-One millisecond before either limit stays in the current phase. The
-limit instant takes the fault or the off path. A sample that both
-faults and reaches the command age stays faulted, because the load
-window is applied first. With no current, that same instant is just
-the command age.
+Unsigned subtraction times the load window, the on-command age, and
+the restart gap. One millisecond before a limit stays in the current
+phase. The limit instant takes the fault, the off path, or the next
+start. Elapsed time at or after `PUMP_RESTART_LIMIT_MS` means the
+run has lasted the limit, so the switch opening leaves enable high.
+One millisecond earlier is still the gap. A restart limit of 0 never
+opens the gap. The start decision runs before the on-command age, so
+a command that expires on the same sample as the restart limit turns
+the pump off. A sample that both faults and reaches the command age
+stays faulted, because the load window is applied first. With no
+current, that same instant is just the command age.
 
 `loop` passes `millis()`. A command uses the time of the last
 `update`. `GET_PUMP_NOW`, `GET_PUMP_CYCLE`, `GET_PUMP_TOTALS`,
@@ -249,8 +282,9 @@ section.
 
 | Constant in `src/main.cpp` | Value | Role |
 | --- | --- | --- |
-| `PUMP_STATUS_LIMIT_MS` | 300 | How long current may stay up while `nPGD` stays high |
+| `PUMP_STATUS_LIMIT_MS` | 300 | How long current may stay at or above 300 mA while `nPGD` stays high during a start |
 | `PUMP_COMMAND_LIMIT_MS` | 180000 | How long held or running may continue after the last `SET_PUMP` on |
+| `PUMP_RESTART_LIMIT_MS` | 3000 | How long after a start the next one waits. The moment stays in RAM |
 | `PUMP_ON_MILLIAMPS` | 300 | Current that opens a cycle |
 | `PUMP_OFF_MILLIAMPS` | 150 | Current that starts the off debounce |
 | `PUMP_OFF_DEBOUNCE_MS` | 20 | How long current must stay down before the cycle closes |
@@ -260,9 +294,9 @@ section.
 | `PUMP_MILLIAMPS_NUM` / `DEN` | 6600 / 1023 | `mA = counts * 6600 / 1023`. 620 counts is 4000 mA. 775 counts is 5000 mA |
 | `PUMP_OVERCURRENT_MILLIAMPS` | 5000 | Current that arms the overcurrent watch |
 | `PUMP_OVERCURRENT_LIMIT_MS` | 60 | How long that current may last. Inside the LM5060's about 85 ms timer |
-| `PUMP_UNDERCURRENT_MILLIAMPS` | 300 | Current below this, while the terminal stays settled, arms undercurrent |
+| `PUMP_UNDERCURRENT_MILLIAMPS` | 300 | Current below this, once `nPGD` has been low on this start and the terminal stays settled, arms undercurrent |
 | `PUMP_UNDERCURRENT_LIMIT_MS` | 1000 | How long that pair may last |
-| `PUMP_STUCK_ON_LIMIT_MS` | 100 | How long enable may stay low while the terminal is at 10 V or current is at least 300 mA |
+| `PUMP_STUCK_ON_LIMIT_MS` | 100 | How long the terminal may stay at 10 V, or current at 300 mA, while the switch is open or enable is low |
 
 The scale is for a 10-bit conversion against 3.300 V. The divider is
 100 kΩ over 24 kΩ. The shunt is 20 mΩ into an INA186A1 at gain 25,
@@ -292,17 +326,17 @@ is past those. Pins are on the
 | `testSwitchHighAtTurnOnIsRunning` | The switch already high at `turnOn` is running. Green stays off while `nPGD` is high. A second `turnOn` stays there |
 | `testStatusBlipWhileRunningStaysOn` | A loaded high that returns low stays running. The next full window faults |
 | `testStatusHighWhileRunningFaults` | Loaded current and `nPGD` high for the run window faults |
-| `testSwitchOpenWithNoCurrentGoesHeld` | The switch opening with no current returns to held on that sample |
+| `testSwitchOpenWithNoCurrentGoesHeld` | The switch opening before the restart limit drops enable and stays held. No current means no stuck-on fault |
 | `testTurnOnWithSwitchOpenStaysHeld` | `turnOn` with the switch open powers the supply, holds enable, reports on, and leaves green off |
 | `testSwitchCloseThenPowerGood` | The switch closing is running with green off. `nPGD` low then lights green and the phase stays running |
 | `testRunningCurrentOpensCycle` | About 303 mA while the switch conducts opens a cycle. Open seconds become 1, then 0 when the shunt closes |
 | `testOpenSwitchCurrentDoesNotOpenCycle` | 4000 mA with the switch open stays held. Voltage and current are reported. The cycle and the lifetime peaks stay zero |
-| `testSwitchOpenLeavesCycleUntilShuntClose` | The switch opening during an open cycle returns to held. Supply and enable stay on. Green follows `nPGD`. The cycle closes on the shunt |
+| `testSwitchOpenLeavesCycleUntilShuntClose` | The switch opening during a short run returns to held and drops enable. The supply stays on. The cycle closes on the shunt |
 | `testSwitchFlagFollowsPinAfterSupplyDrops` | The switch flag stays set after `turnOff` while the pin stays high. The enable flag follows enable |
-| `testOpenSwitchAtTenVoltsLatchesUndercurrent` | An open switch, 10 V, and current under 300 mA for 1 s latches undercurrent and drops the supply and enable |
+| `testOpenSwitchAtTenVoltsIsStuckOn` | An open switch and 10 V for 100 ms is stuck on. 99 ms stays held with enable high |
 | `testCommandsWhileFaultedAreIgnored` | `turnOn` and `turnOff` leave the fault latched |
 | `testTurnOffFromHeldAndRunning` | `turnOff` drops enable. A later high stays off |
-| `testResetFromFaultOnAndOff` | `reset` from fault, running, and off returns to off. `turnOn` works again |
+| `testResetFromFaultOnAndOff` | `reset` from fault, running, and off returns to off and keeps the last start. `turnOn` inside the gap stays held. After the limit, `turnOn` runs again |
 | `testLimitUsesUnsignedWrap` | The load window crosses `0xFFFFFFFF` |
 | `testStatusLimitIsTheConstructorArgument` | A 50 ms limit faults at 50 ms |
 | `testCommandAgeBoundary` | Still on at 179999 ms. Off at 180000 ms |
@@ -315,7 +349,7 @@ is past those. Pins are on the
 | `testSharedInstantWithNoCurrentTurnsOff` | That same instant with no current turns off |
 | `testCommandAgeLeavesFaultLatched` | A fault stays faulted across the command age |
 | `testCommandAgeUsesUnsignedWrap` | The command age crosses `0xFFFFFFFF` |
-| `testTurnOnAfterCommandAge` | `turnOn` is accepted after the command age turns the pump off |
+| `testTurnOnAfterCommandAge` | After the command age, `turnOn` is accepted and the gap holds enable low. A later `turnOn` keeps the command alive until the gap ends |
 | `testHeldThenCurrentRiseStartsClean` | Held with the switch open, then the switch closes as current rises. Soft-start is 10 ms |
 | `testLoadedCurrentAndNpgdLowRuns` | 4000 mA and `nPGD` low inside the window is running. Now reports 12000 mV and 4000 mA |
 | `testCurrentBlipBeforeNpgdIsFailedStart` | Current that ends before `nPGD` is one failed start. The switch stays closed, so the phase stays running |
@@ -336,12 +370,12 @@ is past those. Pins are on the
 | `testLaterLongCyclePersistsEarlierTotals` | The long cycle's image includes the earlier short cycle and the failed start |
 | `testTruncatedSaveDoesNotLoad` | Five writes after a save starts do not load |
 | `testTruncatedSaveLeavesPreviousSlot` | An abandoned next save leaves the finished slot |
-| `testOvercurrentAtSixtyMsFaults` | 5000 mA for 60 ms is overcurrent. 59 ms stays held |
+| `testOvercurrentAtSixtyMsFaults` | 5000 mA for 60 ms with the switch conducting is overcurrent. 59 ms stays running |
 | `testOvercurrentCollapseFaults` | A high sample then a falling terminal is overcurrent |
 | `testOvercurrentClearsWhenRunContinues` | Current falling under 5000 mA while the terminal stays up clears the episode |
-| `testNormalStopIsNotOvercurrent` | A run under 5000 mA can lose terminal voltage and stay held |
-| `testPressureRestartInrushIsNotOvercurrent` | After a settled run returns to held, 5000 mA with the terminal still under 10 V stays held |
-| `testPressureRestartOvercurrentAtSixtyMsFaults` | That restart still faults when 5000 mA lasts 60 ms. 59 ms stays held |
+| `testNormalStopIsNotOvercurrent` | A run that has lasted the restart limit can lose terminal voltage when the switch opens and stay held, with enable high |
+| `testPressureRestartInrushIsNotOvercurrent` | After that stop, the switch closing with 5000 mA and the terminal under 10 V stays running |
+| `testPressureRestartOvercurrentAtSixtyMsFaults` | That restart faults when 5000 mA lasts 60 ms. 59 ms stays running |
 | `testPressureRestartCollapseAfterSettledFaults` | Once that restart has reached 10 V, a later high sample and a falling terminal is overcurrent |
 | `testOvercurrentUsesUnsignedWrap` | The 60 ms window wraps with `millis` |
 | `testUndercurrentAtOneSecondFaults` | 12 V and no current for 1 s is undercurrent |
@@ -362,6 +396,25 @@ is past those. Pins are on the
 | `testFaultWriteDefersTheTotalsSlot` | The update that stores the fault leaves slot 0 untouched. The next update starts it |
 | `testResetClearsStoredFaultOnTheNextUpdate` | `reset` leaves byte 224 until the next `update`. A pump created before that update is still faulted. After it, a new pump stays off and accepts `turnOn` |
 | `testFirstFaultReasonStaysInTheStore` | A later overcurrent sample leaves the stored slow-start reason |
+| `testRestartGapReportsHeldWithEnableClear` | A start, then the switch opening before 3 seconds, holds enable low. The switch closing during the gap stays held. At 3 seconds that closed switch is the next start |
+| `testLongRunLeavesEnableHighWhenTheSwitchOpens` | A run that has lasted 3 seconds leaves enable high when the switch opens. The switch closing again is a new start |
+| `testTurnOffDuringTheGapDropsTheSupply` | `turnOff` during the gap drops the supply and enable |
+| `testCommandAgeDuringTheGapDropsTheSupply` | The command age during the gap drops the supply and enable |
+| `testStuckOnDuringTheGapDropsTheSupply` | Terminal voltage still up through the gap latches stuck on. One millisecond earlier stays in the gap |
+| `testTurnOnDuringTheGapLeavesEnableLow` | `turnOn` before the restart limit leaves enable low. At the limit a conducting switch is the next start |
+| `testResetKeepsTheRestartGap` | `reset` drops the supply and keeps the last start. `turnOn` before the limit stays in the gap |
+| `testNewPumpMayStartImmediately` | A new pump has no remembered start, so it may run at once |
+| `testRestartLimitIsTheConstructorArgument` | A 50 ms restart limit allows the next start at 50 ms |
+| `testRestartLimitUsesUnsignedWrap` | The restart gap crosses `0xFFFFFFFF`. At the limit, with the switch still open, enable rises |
+| `testSlowStartRestartsAfterThePumpStops` | Time already spent in slow start is dropped when the pump stops. The next start gets a full window |
+| `testOvercurrentRestartsAfterThePumpStops` | An overcurrent episode ends when the pump stops. The next start needs its own 60 ms |
+| `testUndercurrentWaitsForPowerGood` | 12 V and no current, before `nPGD` has gone low, stays running |
+| `testUndercurrentRestartsAfterThePumpStops` | Undercurrent time from the run that stopped does not carry into the next start |
+| `testOpenSwitchOvercurrentIsStuckOn` | 5000 mA with the switch open is stuck on at 100 ms, not overcurrent |
+| `testCurrentAfterTheSwitchOpensIsStuckOn` | Current still at 300 mA after the switch opens is stuck on at 100 ms |
+| `testOvercurrentAfterFiveMinutesFaults` | After five minutes at 12 V, 5000 mA for 60 ms is overcurrent. The stored reason comes back on a new pump |
+| `testOvercurrentCollapseAfterFiveMinutesFaults` | After five minutes settled, a high sample and a falling terminal is overcurrent. The stored reason comes back on a new pump |
+| `testUndercurrentAfterFiveMinutesFaults` | After five minutes with `nPGD` low, 12 V and no current for 1 s is undercurrent. The stored reason comes back on a new pump |
 
 Link cases for the three record commands are on the
 [module link reference](module-link.md).

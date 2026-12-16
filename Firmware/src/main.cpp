@@ -76,6 +76,10 @@ const uint32_t PUMP_STATUS_LIMIT_MS = 300;
 // The motherboard repeats that command about once a minute.
 const uint32_t PUMP_COMMAND_LIMIT_MS = 3UL * 60UL * 1000UL;
 
+// How long after a start the next one waits. A start is enable on
+// and the switch conducting. The moment stays in RAM.
+const uint32_t PUMP_RESTART_LIMIT_MS = 3000;
+
 // A cycle opens at 300 mA and closes after 150 mA for 20 ms.
 // 10000 mV is settled. A cycle shorter than 200 ms is kept in RAM
 // and is written with the next longer one.
@@ -126,7 +130,8 @@ const PumpConfig pumpConfig = {
   PUMP_OVERCURRENT_LIMIT_MS,
   PUMP_UNDERCURRENT_MILLIAMPS,
   PUMP_UNDERCURRENT_LIMIT_MS,
-  PUMP_STUCK_ON_LIMIT_MS
+  PUMP_STUCK_ON_LIMIT_MS,
+  PUMP_RESTART_LIMIT_MS
 };
 Pump pump(pumpPort, pumpStore, pumpConfig);
 ModuleLink moduleLink(moduleSlave, pump, MODULE_TYPE, FIRMWARE_VERSION);

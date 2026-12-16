@@ -57,13 +57,14 @@ Declared in `src/main.cpp`.
 | `PV_SNS_PIN` | 15 | PC1 | Pump-terminal divider. ADC1 |
 | `P_WARN_PIN` | 8 | PB0 | Yellow warning lamp. High lights it. On while faulted |
 | `P_ON_PIN` | 9 | PB1 | Green run lamp. High lights it. Follows `nPGD` low |
-| `PMP_EN_PIN` | 25 | PE2 | MCU side of the pressure AND gate. High while held or running |
+| `PMP_EN_PIN` | 25 | PE2 | MCU side of the pressure AND gate. High while a start is allowed. Low during the restart gap, and while off or faulted |
 | `PMP_STATUS_PIN` | 26 | PE3 | LM5060 `nPGD`. Low means the switch has enhanced |
 | `MODULE_TYPE` | `kTypePumpModule` | | Reported by `GET_IDENTITY` |
 | `BOARD_REVISION` | 3 | | High byte of `GET_IDENTITY` firmware |
 | `FIRMWARE_REVISION` | 1 | | Low byte of `GET_IDENTITY` firmware. The pair is `0x0301` |
 | `PUMP_STATUS_LIMIT_MS` | 300 | | How long current may stay up while `nPGD` stays high |
 | `PUMP_COMMAND_LIMIT_MS` | 180000 | | How long held or running may continue after the last `SET_PUMP` on |
+| `PUMP_RESTART_LIMIT_MS` | 3000 | | How long after a start the next one waits. The moment stays in RAM |
 
 The sense scale and the cycle thresholds are on the
 [pump reference](pump.md).
