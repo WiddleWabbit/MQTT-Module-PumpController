@@ -1,0 +1,28 @@
+{
+  "name": "PlatformIO + Grok",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": ".."
+  },
+  "remoteUser": "dev",
+  "workspaceFolder": "/workspace",
+  "mounts": [
+    "source=${localWorkspaceFolder},target=/workspace,type=bind",
+    "source=dev-home-${localWorkspaceFolderBasename},target=/home/dev,type=volume"
+  ],
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "platformio.platformio-ide",
+        "ms-vscode.cpptools",
+        "ms-vscode.cmake-tools",
+        "GitHub.vscode-pull-request-github"
+      ],
+      "settings": {
+        "platformio-ide.useBuiltinPIOCore": false,
+        "terminal.integrated.defaultProfile.linux": "bash"
+      }
+    }
+  },
+  "postCreateCommand": "pio --version && git --version && echo 'Container ready'"
+}
