@@ -1,0 +1,28 @@
+{
+  "name": "PlatformIO + Grok",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": ".."
+  },
+  "workspaceMount": "source=C:\\Users\\Nathan\\OneDrive\\Documents\\Family\\001 - House\\015 - Water Tanks\\001 - WateringController\\MQTT-Module-PumpController,target=/workspaces/MQTT-Module-PumpController,type=bind,consistency=cached",
+  "workspaceFolder": "/workspaces/MQTT-Module-PumpController",
+  "remoteUser": "dev",
+  "mounts": [
+    "source=dev-home-${localWorkspaceFolderBasename},target=/home/dev,type=volume",
+    "source=grok-shared-credentials,target=/home/dev/.grok,type=volume",
+    "source=gh-shared-config,target=/home/dev/.config/gh,type=volume",
+    "source=git-shared-config,target=/home/dev/.config/git,type=volume"
+  ],
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "platformio.platformio-ide",
+        "ms-vscode.cpptools"
+      ],
+      "settings": {
+        "platformio-ide.useBuiltinPIOCore": true,
+        "terminal.integrated.defaultProfile.linux": "bash"
+      }
+    }
+  }
+}

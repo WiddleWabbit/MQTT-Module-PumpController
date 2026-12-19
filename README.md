@@ -92,6 +92,17 @@ PC4 and PC5 are unused inputs. PB3 (MOSI), PB4 (MISO), PB5 (SCK), and PC6 (RESET
 - Backups folder
 - Outputs folder
 
+# First Run
+
+### Terminal
+docker exec -u root -it <containerID> chown -R 1000:1000 /home/dev/.config/gh /home/dev/.config/git /home/dev/.grok
+
+### Inside Container
+git config --global --add safe.directory /workspaces/MQTT-Module-PumpController
+gh auth login
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
+
 ## License
 
 This documentation is part of the MQTT-Module-PumpController project and is licensed under the CERN Open Hardware Licence Version 2 - Permissive (CERN-OHL-P-2.0).  
