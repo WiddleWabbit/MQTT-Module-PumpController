@@ -314,6 +314,33 @@ is past those. Pins are on the
 `FakePumpStore`. `runPumpTests()` is called from
 `test_module_link.cpp`, which owns `main()`.
 
+Each reported field has one desktop test:
+
+| Field | Test |
+| --- | --- |
+| State byte | `testRestartGapReportsHeldWithEnableClear` |
+| Phase | `testLongRunSwitchOpenClosesOnTheShunt` |
+| Power-good flag | `testSwitchOpenLeavesCycleUntilShuntClose` |
+| Enable flag | `testRestartGapReportsHeldWithEnableClear` |
+| Cycled flag | `testRunClosesIntoHeldWithRecord` |
+| Switch flag | `testSwitchFlagFollowsPinAfterSupplyDrops` |
+| Voltage and current | `testGapCurrentDoesNotOpenACycle` |
+| Open seconds | `testRunningCurrentOpensCycle` |
+| Cycle open | `testGapCurrentDoesNotOpenACycle` |
+| Cycle close | `testLongRunSwitchOpenClosesOnTheShunt` |
+| Completed cycle | `testLongRunSwitchOpenClosesOnTheShunt` |
+| Failed start | `testFailedStartKeepsLastRun` |
+| Short cycle | `testLaterLongCyclePersistsEarlierTotals` |
+| Soft-start, power-good time, minimum, averages | `testBelowOnCurrentThenPowerGoodStartsTheAverage` |
+| Totals image | `testLongCyclePersists` |
+| Fault reason | `testSwitchOpenWithNoCurrentGoesHeld` |
+
+`testCommandAgeBoundary` is the state byte turning off at 3 minutes.
+`testOpenSwitchAtTenVoltsIsStuckOn` is the state byte at fault, with
+the enable flag clear. `testTurnOffClosesCycle` clears the cycled
+flag on the way to off. `testFirstFaultReasonStaysInTheStore` keeps
+the first latched reason.
+
 | Test | Path |
 | --- | --- |
 | `testBootWithStatusHighStaysOff` | Status high at boot, and much later, stays off |
@@ -326,14 +353,14 @@ is past those. Pins are on the
 | `testSwitchHighAtTurnOnIsRunning` | The switch already high at `turnOn` is running. Green stays off while `nPGD` is high. A second `turnOn` stays there |
 | `testStatusBlipWhileRunningStaysOn` | A loaded high that returns low stays running. The next full window faults |
 | `testStatusHighWhileRunningFaults` | Loaded current and `nPGD` high for the run window faults |
-| `testSwitchOpenWithNoCurrentGoesHeld` | The switch opening before the restart limit drops enable and stays held. No current means no stuck-on fault |
+| `testSwitchOpenWithNoCurrentGoesHeld` | The switch opening before the restart limit drops enable and stays held. No current means fault reason 0 |
 | `testTurnOnWithSwitchOpenStaysHeld` | `turnOn` with the switch open powers the supply, holds enable, reports on, and leaves green off |
 | `testSwitchCloseThenPowerGood` | The switch closing is running with green off. `nPGD` low then lights green and the phase stays running |
 | `testRunningCurrentOpensCycle` | About 303 mA while the switch conducts opens a cycle. Open seconds become 1, then 0 when the shunt closes |
 | `testOpenSwitchCurrentDoesNotOpenCycle` | 4000 mA with the switch open stays held. Voltage and current are reported. The cycle and the lifetime peaks stay zero |
 | `testSwitchOpenLeavesCycleUntilShuntClose` | The switch opening during a short run returns to held and drops enable. The supply stays on. The cycle closes on the shunt |
 | `testSwitchFlagFollowsPinAfterSupplyDrops` | The switch flag stays set after `turnOff` while the pin stays high. The enable flag follows enable |
-| `testOpenSwitchAtTenVoltsIsStuckOn` | An open switch and 10 V for 100 ms is stuck on. 99 ms stays held with enable high |
+| `testOpenSwitchAtTenVoltsIsStuckOn` | An open switch and 10 V for 100 ms is stuck on. The enable flag is clear. 99 ms stays held with enable high |
 | `testCommandsWhileFaultedAreIgnored` | `turnOn` and `turnOff` leave the fault latched |
 | `testTurnOffFromHeldAndRunning` | `turnOff` drops enable. A later high stays off |
 | `testResetFromFaultOnAndOff` | `reset` from fault, running, and off returns to off and keeps the last start. `turnOn` inside the gap stays held. After the limit, `turnOn` runs again |
@@ -412,6 +439,10 @@ is past those. Pins are on the
 | `testUndercurrentRestartsAfterThePumpStops` | Undercurrent time from the run that stopped does not carry into the next start |
 | `testOpenSwitchOvercurrentIsStuckOn` | 5000 mA with the switch open is stuck on at 100 ms, not overcurrent |
 | `testCurrentAfterTheSwitchOpensIsStuckOn` | Current still at 300 mA after the switch opens is stuck on at 100 ms |
+| `testBelowOnCurrentThenPowerGoodStartsTheAverage` | Below 300 mA the phase is running, open seconds are 0, and the green lamp is off. Power-good lights the lamp. Minimum and average start at the first loaded sample |
+| `testLongRunSwitchOpenClosesOnTheShunt` | After 3 seconds, the switch opening leaves enable high and the phase held. The current fall closes the cycle and counts the seconds |
+| `testGapCurrentDoesNotOpenACycle` | High current during the gap is reported and opens no cycle. At 3 seconds the closed switch can start one |
+| `testFailedStartKeepsLastRun` | A burst that ends before power-good counts a failed start and leaves the last run. A gap that opens no burst changes neither |
 | `testOvercurrentAfterFiveMinutesFaults` | After five minutes at 12 V, 5000 mA for 60 ms is overcurrent. The stored reason comes back on a new pump |
 | `testOvercurrentCollapseAfterFiveMinutesFaults` | After five minutes settled, a high sample and a falling terminal is overcurrent. The stored reason comes back on a new pump |
 | `testUndercurrentAfterFiveMinutesFaults` | After five minutes with `nPGD` low, 12 V and no current for 1 s is undercurrent. The stored reason comes back on a new pump |
