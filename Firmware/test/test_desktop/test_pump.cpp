@@ -505,7 +505,7 @@ void testStatusHighWhileRunningFaults()
 /**
  * The switch opening before the restart limit drops enable and
  * leaves held. The supply stays on. No current means no stuck-on
- * fault, and the load window does not run.
+ * fault, so the reason stays 0, and the load window does not run.
  *
  * @return Nothing.
  */
@@ -522,6 +522,10 @@ void testSwitchOpenWithNoCurrentGoesHeld()
   expectGap(rig);
   rig.pump.update(10 + kLimitMs);
   expectGap(rig);
+  uint8_t fault[2];
+  rig.pump.readFault(fault);
+  TEST_ASSERT_EQUAL_UINT8(module_protocol::kFaultNone, fault[0]);
+  TEST_ASSERT_EQUAL_UINT8(0, fault[1]);
 }
 
 /**
@@ -2488,7 +2492,8 @@ void testSwitchFlagFollowsPinAfterSupplyDrops()
 
 /**
  * An open switch with the terminal at 10 V is stuck on at 100 ms.
- * One millisecond earlier stays held. The supply and enable drop.
+ * One millisecond earlier stays held. The supply and enable drop,
+ * and the enable flag is clear.
  *
  * @return Nothing.
  */
@@ -2506,8 +2511,13 @@ void testOpenSwitchAtTenVoltsIsStuckOn()
   rig.pump.update(100);
 
   expectFault(rig);
+  uint8_t now[8];
   uint8_t fault[2];
+  rig.pump.readNow(now);
   rig.pump.readFault(fault);
+  TEST_ASSERT_EQUAL_UINT8(module_protocol::kPumpPhaseFault, now[0]);
+  TEST_ASSERT_EQUAL_UINT8(
+      0, now[1] & module_protocol::kPumpFlagEnableHigh);
   TEST_ASSERT_EQUAL_UINT8(module_protocol::kPumpFaultStuckOn, fault[0]);
 }
 
@@ -2955,6 +2965,252 @@ void testCurrentAfterTheSwitchOpensIsStuckOn()
 }
 
 /**
+ * A start below 300 mA stays running with open seconds at 0 and
+ * the green lamp off. Power-good lights the lamp and sets the
+ * flag. The cycle record stays empty until current reaches
+ * 300 mA, and the minimum and the averages start from that sample.
+ *
+ * @return Nothing.
+ */
+void testBelowOnCurrentThenPowerGoodStartsTheAverage()
+{
+  constexpr uint16_t kConductingCounts = 47;
+  Rig rig;
+  rig.port.switchHigh = true;
+  rig.port.voltageCounts = kRampCounts;
+  rig.pump.update(0);
+  rig.pump.turnOn();
+  rig.pump.update(0);
+
+  expectRunning(rig);
+  TEST_ASSERT_FALSE(rig.port.runningLamp);
+  uint8_t now[8];
+  uint8_t cycle[16];
+  rig.pump.readNow(now);
+  rig.pump.readCycle(cycle);
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(now + 6));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(cycle + 0));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(cycle + 2));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(cycle + 6));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(cycle + 8));
+
+  rig.port.statusLow = true;
+  rig.pump.update(10);
+
+  expectRunning(rig);
+  TEST_ASSERT_TRUE(rig.port.runningLamp);
+  rig.pump.readNow(now);
+  rig.pump.readCycle(cycle);
+  const uint8_t flags = static_cast<uint8_t>(
+      module_protocol::kPumpFlagNpgdLow |
+      module_protocol::kPumpFlagEnableHigh |
+      module_protocol::kPumpFlagSwitchHigh);
+  TEST_ASSERT_EQUAL_UINT8(flags, now[1]);
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(now + 6));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(cycle + 0));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(cycle + 2));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(cycle + 6));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(cycle + 8));
+
+  rig.port.currentCounts = kConductingCounts;
+  rig.port.voltageCounts = kTenVoltCounts;
+  rig.pump.update(20);
+
+  expectRunning(rig);
+  rig.pump.readCycle(cycle);
+  TEST_ASSERT_EQUAL_UINT16(10000, readBeU16(cycle + 2));
+  TEST_ASSERT_EQUAL_UINT16(10000, readBeU16(cycle + 6));
+  TEST_ASSERT_EQUAL_UINT16(303, readBeU16(cycle + 8));
+}
+
+/**
+ * A run that has lasted 3 seconds keeps enable high when the
+ * switch opens. The phase goes held. The current fall closes
+ * the cycle and counts it.
+ *
+ * @return Nothing.
+ */
+void testLongRunSwitchOpenClosesOnTheShunt()
+{
+  Rig rig;
+  rig.port.switchHigh = true;
+  rig.port.currentCounts = kLoadedCounts;
+  rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.port.statusLow = true;
+  rig.pump.update(0);
+  rig.pump.turnOn();
+  rig.pump.update(0);
+  rig.pump.update(kRestartLimitMs);
+
+  rig.port.switchHigh = false;
+  rig.pump.update(kRestartLimitMs);
+
+  expectHeld(rig);
+  uint8_t now[8];
+  rig.pump.readNow(now);
+  TEST_ASSERT_EQUAL_UINT16(3, readBeU16(now + 6));
+  TEST_ASSERT_EQUAL_UINT8(
+      module_protocol::kPumpFlagEnableHigh,
+      now[1] & module_protocol::kPumpFlagEnableHigh);
+
+  rig.port.currentCounts = 0;
+  rig.port.voltageCounts = 0;
+  rig.pump.update(kRestartLimitMs);
+  rig.pump.update(kRestartLimitMs + 20);
+
+  expectHeld(rig);
+  uint8_t cycle[16];
+  uint8_t totals[16];
+  readRecords(rig.pump, now, cycle, totals);
+  const uint8_t flags = static_cast<uint8_t>(
+      module_protocol::kPumpFlagNpgdLow |
+      module_protocol::kPumpFlagEnableHigh |
+      module_protocol::kPumpFlagCycled);
+  TEST_ASSERT_EQUAL_UINT8(flags, now[1]);
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(now + 6));
+  TEST_ASSERT_EQUAL_UINT16(3, readBeU16(cycle + 14));
+  TEST_ASSERT_EQUAL_UINT32(1, readBeU32(totals));
+  TEST_ASSERT_EQUAL_UINT32(3, readBeU32(totals + 4));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(totals + 12));
+  TEST_ASSERT_EQUAL_UINT16(3, readBeU16(totals + 14));
+}
+
+/**
+ * High current during the restart gap is reported and does not
+ * open a cycle. When the gap ends, the closed switch can start one.
+ *
+ * @return Nothing.
+ */
+void testGapCurrentDoesNotOpenACycle()
+{
+  Rig rig;
+  rig.pump.update(0);
+  rig.port.switchHigh = true;
+  rig.pump.turnOn();
+  rig.pump.update(0);
+  expectRunning(rig);
+
+  rig.port.switchHigh = false;
+  rig.pump.update(10);
+  expectGap(rig);
+  uint8_t now[8];
+  rig.pump.readNow(now);
+  TEST_ASSERT_EQUAL_UINT8(0, now[1]);
+
+  rig.port.switchHigh = true;
+  rig.port.currentCounts = kLoadedCounts;
+  rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.pump.update(500);
+
+  expectGap(rig);
+  uint8_t cycle[16];
+  uint8_t totals[16];
+  readRecords(rig.pump, now, cycle, totals);
+  TEST_ASSERT_EQUAL_UINT8(
+      module_protocol::kPumpFlagSwitchHigh, now[1]);
+  TEST_ASSERT_EQUAL_UINT16(12000, readBeU16(now + 2));
+  TEST_ASSERT_EQUAL_UINT16(4000, readBeU16(now + 4));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(now + 6));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(cycle + 0));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(cycle + 4));
+  TEST_ASSERT_EQUAL_UINT32(0, readBeU32(totals));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(totals + 12));
+
+  rig.port.currentCounts = 0;
+  rig.port.voltageCounts = 0;
+  rig.pump.update(520);
+  expectGap(rig);
+
+  rig.port.currentCounts = kLoadedCounts;
+  rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.pump.update(kRestartLimitMs);
+  expectRunning(rig);
+  rig.pump.readNow(now);
+  rig.pump.readCycle(cycle);
+  rig.pump.readTotals(totals);
+  TEST_ASSERT_EQUAL_UINT16(4000, readBeU16(cycle + 4));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(now + 6));
+  TEST_ASSERT_EQUAL_UINT32(0, readBeU32(totals));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(totals + 12));
+}
+
+/**
+ * A burst that ends before power-good counts a failed start and
+ * leaves the last run. A later gap that opens no burst changes
+ * neither count.
+ *
+ * @return Nothing.
+ */
+void testFailedStartKeepsLastRun()
+{
+  Rig rig;
+  rig.port.switchHigh = true;
+  rig.port.currentCounts = kLoadedCounts;
+  rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.port.statusLow = true;
+  rig.pump.update(0);
+  rig.pump.turnOn();
+  rig.pump.update(0);
+  rig.pump.update(1000);
+
+  rig.port.currentCounts = 0;
+  rig.pump.update(1000);
+  rig.pump.update(1020);
+
+  uint8_t totals[16];
+  rig.pump.readTotals(totals);
+  TEST_ASSERT_EQUAL_UINT32(1, readBeU32(totals));
+  TEST_ASSERT_EQUAL_UINT32(1, readBeU32(totals + 4));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(totals + 12));
+  TEST_ASSERT_EQUAL_UINT16(1, readBeU16(totals + 14));
+
+  rig.port.statusLow = false;
+  rig.port.currentCounts = kLoadedCounts;
+  rig.port.voltageCounts = kRampCounts;
+  rig.pump.update(1100);
+  rig.port.currentCounts = 0;
+  rig.port.voltageCounts = 0;
+  rig.pump.update(1100);
+  rig.pump.update(1120);
+
+  expectRunning(rig);
+  rig.pump.readTotals(totals);
+  TEST_ASSERT_EQUAL_UINT32(1, readBeU32(totals));
+  TEST_ASSERT_EQUAL_UINT32(1, readBeU32(totals + 4));
+  TEST_ASSERT_EQUAL_UINT16(1, readBeU16(totals + 12));
+  TEST_ASSERT_EQUAL_UINT16(1, readBeU16(totals + 14));
+
+  rig.port.switchHigh = false;
+  rig.pump.update(1200);
+  expectGap(rig);
+  rig.pump.readTotals(totals);
+  TEST_ASSERT_EQUAL_UINT32(1, readBeU32(totals));
+  TEST_ASSERT_EQUAL_UINT16(1, readBeU16(totals + 12));
+  TEST_ASSERT_EQUAL_UINT16(1, readBeU16(totals + 14));
+
+  rig.port.switchHigh = true;
+  rig.port.currentCounts = kLoadedCounts;
+  rig.port.voltageCounts = kTwelveVoltCounts;
+  rig.pump.update(1500);
+
+  expectGap(rig);
+  uint8_t now[8];
+  uint8_t cycle[16];
+  readRecords(rig.pump, now, cycle, totals);
+  const uint8_t flags = static_cast<uint8_t>(
+      module_protocol::kPumpFlagCycled |
+      module_protocol::kPumpFlagSwitchHigh);
+  TEST_ASSERT_EQUAL_UINT8(flags, now[1]);
+  TEST_ASSERT_EQUAL_UINT16(12000, readBeU16(now + 2));
+  TEST_ASSERT_EQUAL_UINT16(4000, readBeU16(now + 4));
+  TEST_ASSERT_EQUAL_UINT16(0, readBeU16(now + 6));
+  TEST_ASSERT_EQUAL_UINT16(1666, readBeU16(cycle + 0));
+  TEST_ASSERT_EQUAL_UINT32(1, readBeU32(totals));
+  TEST_ASSERT_EQUAL_UINT16(1, readBeU16(totals + 12));
+  TEST_ASSERT_EQUAL_UINT16(1, readBeU16(totals + 14));
+}
+
+/**
  * A healthy 4000 mA, 12 V run for five minutes. The command is
  * refreshed at two and four minutes, which is inside the three
  * minute age. The switch stays closed, so this is still the
@@ -3183,6 +3439,10 @@ void runPumpTests()
   RUN_TEST(testUndercurrentRestartsAfterThePumpStops);
   RUN_TEST(testOpenSwitchOvercurrentIsStuckOn);
   RUN_TEST(testCurrentAfterTheSwitchOpensIsStuckOn);
+  RUN_TEST(testBelowOnCurrentThenPowerGoodStartsTheAverage);
+  RUN_TEST(testLongRunSwitchOpenClosesOnTheShunt);
+  RUN_TEST(testGapCurrentDoesNotOpenACycle);
+  RUN_TEST(testFailedStartKeepsLastRun);
   RUN_TEST(testOvercurrentAfterFiveMinutesFaults);
   RUN_TEST(testOvercurrentCollapseAfterFiveMinutesFaults);
   RUN_TEST(testUndercurrentAfterFiveMinutesFaults);
