@@ -8,7 +8,9 @@ ENV DEBIAN_FRONTEND=noninteractive \
 RUN apt-get update && apt-get install -y --no-install-recommends \
         git \
         gh \
+        nano \
         curl \
+        bubblewrap \
         ca-certificates \
         python3 \
         python3-pip \
@@ -20,35 +22,40 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libffi-dev \
         libusb-1.0-0-dev \
         udev \
+        jq \
+        unzip \
+        zip \
+        file \
+        less \
+        procps \
+        tree \
+        ripgrep \
+        fd-find \
+        wl-clipboard \
     && rm -rf /var/lib/apt/lists/*
 
-# Non-root user
+# Non-root user + workspace ownership
 RUN useradd -m -s /bin/bash -u 1000 dev \
-    && mkdir -p /home/dev/.platformio /home/dev/.local/bin \
-    && chown -R dev:dev /home/dev
-
-# Entrypoint that fixes volume ownership then switches to dev
-RUN printf '%s\n' \
-    '#!/bin/bash' \
-    'set -e' \
-    'mkdir -p /home/dev/.config/gh /home/dev/.config/git /home/dev/.grok' \
-    'chown -R dev:dev /home/dev/.config/gh /home/dev/.config/git /home/dev/.grok 2>/dev/null || true' \
-    'exec su - dev -c "$*"' \
+    && mkdir -p /home/dev/.platformio \
+                /home/dev/.local/bin \
+                /home/dev/.grok \
+                /home/dev/.config/gh \
+                /home/dev/.config/git \
+                /workspaces \
+                /workspace \
+                /workspaces/MQTT-Module-PumpController \
+    && chown -R dev:dev /home/dev /workspaces /workspace
 
 USER dev
-WORKDIR /workspace
-
-# Ensure pipx binaries are on PATH
-ENV PATH="/home/dev/.local/bin:${PATH}"
-
-# Install PlatformIO via pipx (isolated venv, no system conflicts)
-RUN pipx install platformio \
-    && pipx ensurepath
-
-# Grok Build CLI
-RUN curl -fsSL https://x.ai/cli/install.sh | bash
+WORKDIR /workspaces
 
 # Final PATH (Grok + pipx tools)
 ENV PATH="/home/dev/.local/bin:/home/dev/.grok/bin:${PATH}"
 
-VOLUME ["/home/dev"]
+# Install PlatformIO via pipx
+RUN pipx install platformio \
+    && pipx ensurepath
+
+# Install Grok CLI into /home/dev/.grok (owned by dev)
+RUN curl -fsSL https://x.ai/cli/install.sh | bash \
+    && grok --version

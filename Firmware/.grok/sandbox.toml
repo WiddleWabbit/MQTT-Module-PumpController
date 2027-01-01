@@ -1,0 +1,26 @@
+[profiles.vm-safe]
+extends = "workspace"          # read everywhere; write CWD + ~/.grok/ + temp
+restrict_network = false       # set true if you want to block child process network
+
+deny = [
+  # GitHub CLI
+  "~/.config/gh",
+  "~/.config/gh/**",
+
+  # Git credentials
+  "~/.gitconfig",
+  "~/.git-credentials",
+  "~/.config/git",
+
+  # SSH
+  "~/.ssh",
+  "~/.ssh/**",
+
+  # Common secret files
+  "**/.env",
+  "**/.env.*",
+  "**/*.pem",
+  "**/*.key",
+  "**/id_rsa*",
+  "**/id_ed25519*",
+]

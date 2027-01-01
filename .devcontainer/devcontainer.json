@@ -4,15 +4,19 @@
     "dockerfile": "Dockerfile",
     "context": ".."
   },
-  "workspaceMount": "source=C:\\Users\\Nathan\\OneDrive\\Documents\\Family\\001 - House\\015 - Water Tanks\\001 - WateringController\\MQTT-Module-PumpController,target=/workspaces/MQTT-Module-PumpController,type=bind,consistency=cached",
-  "workspaceFolder": "/workspaces/MQTT-Module-PumpController",
+  "runArgs": [
+    "--security-opt", "seccomp=unconfined",
+    "--security-opt", "apparmor=unconfined"
+  ],
   "remoteUser": "dev",
+  "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/${localWorkspaceFolderBasename},type=bind",
   "mounts": [
-    "source=dev-home-${localWorkspaceFolderBasename},target=/home/dev,type=volume",
     "source=grok-shared-credentials,target=/home/dev/.grok,type=volume",
     "source=gh-shared-config,target=/home/dev/.config/gh,type=volume",
     "source=git-shared-config,target=/home/dev/.config/git,type=volume"
   ],
+  "postCreateCommand": "git config --global --add safe.directory '*'",
   "customizations": {
     "vscode": {
       "extensions": [
